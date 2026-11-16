@@ -76,10 +76,6 @@ function persist(): void {
   }
 }
 
-export function getMatchQueue(): QueuedMatch[] {
-  return [...memoryQueue];
-}
-
 export function addMatchToQueue(
   matchId: number,
   detectedAt = Date.now(),
@@ -148,16 +144,6 @@ export function addMatchToQueue(
   return newEntry;
 }
 
-export function updateQueuedMatchDate(matchId: number, detectedAt: number): void {
-  const item = memoryQueue.find((m) => m.matchId === matchId);
-  if (item) {
-    item.detectedAt = detectedAt;
-    saveTrackedPendingMatch(matchId, detectedAt, item.heroId, item.heroName, item.source);
-    persist();
-    notify();
-  }
-}
-
 export function updateQueuedMatchStatus(
   matchId: number,
   status: QueueMatchStatus,
@@ -185,24 +171,6 @@ export function updateQueuedMatchStatus(
 export function removeMatchFromQueue(matchId: number): void {
   memoryQueue = memoryQueue.filter((m) => m.matchId !== matchId);
   removeTrackedPendingMatch(matchId);
-  persist();
-  notify();
-}
-
-export function clearFinishedMatches(): void {
-  // Clear any that are synced, not_ranked, or failed
-  const finishedIds = memoryQueue
-    .filter((m) => m.status === 'synced' || m.status === 'not_ranked' || m.status === 'failed')
-    .map((m) => m.matchId);
-  finishedIds.forEach((id) => removeTrackedPendingMatch(id));
-  memoryQueue = memoryQueue.filter((m) => m.status === 'pending' || m.status === 'syncing');
-  persist();
-  notify();
-}
-
-export function clearEntireMatchQueue(): void {
-  memoryQueue.forEach((m) => removeTrackedPendingMatch(m.matchId));
-  memoryQueue = [];
   persist();
   notify();
 }
@@ -246,12 +214,4 @@ export function formatDurationDHM(timestampMs?: number | null): string {
 }
 
 export const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
-
-/**
- * Un match est considéré bloqué s'il a été détecté il y a plus de 5h
- * et n'a jamais été synchronisé avec succès.
- */
-export function isMatchBlocked(match: QueuedMatch, now = Date.now()): boolean {
-  return match.status !== 'synced' && (now - match.detectedAt >= FIVE_HOURS_MS);
-}
 

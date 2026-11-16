@@ -15,7 +15,7 @@ import {
 import artDecoBadge from '../../assets/art-deco/badge.svg';
 import { RotateCcw, Swords, Flame } from 'lucide-react';
 import { persistMatch } from '../../services/storage/storage';
-import { updateQueuedMatchStatus } from '../../services/logs/matchQueue';
+import { updateQueuedMatchStatus, FIVE_HOURS_MS } from '../../services/logs/matchQueue';
 import { HeroFilter, PlayedHeroItem } from '../HeroFilter';
 import { ReplayRecoveryModal } from './ReplayRecoveryModal';
 import { HistoryRankStandingCards } from './HistoryRankStandingCards';
@@ -116,7 +116,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     setSyncingMatchId(matchId);
     const matchTimestamp = new Date(m.date).getTime();
     const elapsedMs = Date.now() - matchTimestamp;
-    const isOlderThan5h = elapsedMs >= 5 * 60 * 60 * 1000;
+    const isOlderThan5h = elapsedMs >= FIVE_HOURS_MS;
 
     try {
       const result = await fetchSingleMatchResultById(matchId, profile?.accountId || 0);

@@ -31,10 +31,6 @@ export function setActiveStorageAccountId(accountId: number | null | undefined):
   activeAccountId = accountId ?? null;
 }
 
-export function getActiveStorageAccountId(): number | null {
-  return activeAccountId;
-}
-
 function getSavedProfile(): ConnectedProfile | null {
   try {
     const raw = localStorage.getItem('deadlock_connected_profile') || localStorage.getItem('deadlock_app_settings_v1');

@@ -755,14 +755,3 @@ export async function fetchSingleMatchResultById(
 
   return { success: true, match };
 }
-
-/**
- * Convenience wrapper returning Match or null.
- */
-export async function fetchSingleMatchById(
-  matchId: number,
-  targetAccountId: number
-): Promise<Match | null> {
-  const res = await fetchSingleMatchResultById(matchId, targetAccountId);
-  return res.success ? res.match : null;
-}

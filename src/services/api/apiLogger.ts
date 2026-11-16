@@ -69,10 +69,6 @@ export function logApiRequest(entry: Omit<ApiLogEntry, 'id' | 'timestamp' | 'tim
   return newLog;
 }
 
-export function getApiLogs(): ApiLogEntry[] {
-  return [...memoryLogs];
-}
-
 export function clearApiLogs(): void {
   memoryLogs = [];
   try {

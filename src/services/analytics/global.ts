@@ -149,19 +149,6 @@ export function getLaneSampleThreshold(totalMatches: number): number {
   return ANALYTICS_SAMPLE_CONFIG.LANE_REPRESENTATIVE_MIN_GAMES_MATURE;
 }
 
-export function isSampleRepresentative(sampleCount: number, totalMatches: number): boolean {
-  return sampleCount >= getSampleThreshold(totalMatches);
-}
-
-export function getSampleThresholdExplanation(totalMatches: number): string {
-  const threshold = getSampleThreshold(totalMatches);
-  const matureThreshold = ANALYTICS_SAMPLE_CONFIG.MATURE_ACCOUNT_TOTAL_MATCHES_THRESHOLD;
-  if (totalMatches < matureThreshold) {
-    return `Threshold of representativeness: ${threshold} games (active because < ${matureThreshold} games in total: ${totalMatches}/${matureThreshold})`;
-  }
-  return `Threshold of representativeness: ${threshold} games (active because ≥ ${matureThreshold} games in total: ${totalMatches})`;
-}
-
 /**
  * Computes performance breakdown per played hero (myHeroId).
  * Sorted by matches played descending by default.
