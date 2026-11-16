@@ -15,17 +15,11 @@ import {
   calculateLaneScore,
   calculateLaneDominance,
   LaneCardConfig,
-  LaneHeroFilter,
   LaneVialsSection,
   LaneConversionSection,
   LaneMatchupsTable,
 } from './lanes';
-import { SideFilterType } from '../HeroFilter';
-import { ClassicVialGauge } from './vials';
-
-// Re-export for backwards compatibility
-export { calculateLaneScore, calculateLaneDominance };
-export { ClassicVialGauge as AlchemicalVialGauge };
+import { HeroFilter, SideFilterType } from '../HeroFilter';
 
 interface LanePerformanceViewProps {
   matches: Match[];
@@ -265,7 +259,7 @@ export const LanePerformanceView: React.FC<LanePerformanceViewProps> = ({
   return (
     <div className="flex flex-col gap-6">
       {/* ── SECTION 1: FILTER BY YOUR HERO, MATCHUP & MAP SIDE ── */}
-      <LaneHeroFilter
+      <HeroFilter
         playedHeroes={playedHeroes}
         selectedPlayerHeroId={selectedPlayerHeroId}
         onSelectHeroId={setSelectedPlayerHeroId}

@@ -18,15 +18,6 @@ pub struct LogEvent {
     pub event_type: String, // "info", "match_found", "hero_detected", "status"
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatcherStatus {
-    pub is_watching: bool,
-    pub log_path: Option<String>,
-    pub last_detected_match_id: Option<u64>,
-    pub status_message: String,
-}
-
 /// Automatically searches Steam paths across all system drive letters (A to Z) for Deadlock's console.log
 pub fn detect_default_log_path() -> Option<PathBuf> {
     let candidate_subpaths = [

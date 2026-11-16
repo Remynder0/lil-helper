@@ -24,97 +24,22 @@ const STORAGE_KEY = 'deadlock_rich_match_queue_v1';
 type QueueListener = (queue: QueuedMatch[]) => void;
 const listeners = new Set<QueueListener>();
 
-export const BACKUP_QUEUE: QueuedMatch[] = [
-  {
-    matchId: 107170447,
-    detectedAt: 1790108637922,
-    status: 'pending',
-    attempts: 0,
-    source: 'log',
-  },
-  {
-    matchId: 107163519,
-    detectedAt: 1790106127899,
-    status: 'failed',
-    attempts: 0,
-    lastAttempt: 1790114789757,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1160s.',
-    source: 'log',
-  },
-  {
-    matchId: 106977153,
-    detectedAt: 1790018026273,
-    status: 'pending',
-    attempts: 0,
-    source: 'log',
-  },
-  {
-    matchId: 106969583,
-    detectedAt: 1790015333776,
-    status: 'pending',
-    attempts: 0,
-    source: 'log',
-  },
-  {
-    matchId: 105629982,
-    detectedAt: 1790004401732,
-    status: 'failed',
-    attempts: 0,
-    lastAttempt: 1790114787794,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1162s.',
-    source: 'manual',
-  },
-  {
-    matchId: 105637177,
-    detectedAt: 1790004437044,
-    status: 'failed',
-    attempts: 0,
-    lastAttempt: 1790114788234,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1161s.',
-    source: 'manual',
-  },
-  {
-    matchId: 105659741,
-    detectedAt: 1790004465068,
-    status: 'failed',
-    attempts: 0,
-    lastAttempt: 1790114788619,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1161s.',
-    source: 'manual',
-  },
-  {
-    matchId: 105830407,
-    detectedAt: 1790004795361,
-    status: 'failed',
-    attempts: 0,
-    lastAttempt: 1790114788997,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1160s.',
-    source: 'manual',
-  },
-  {
-    matchId: 106010381,
-    detectedAt: 1790004882279,
-    status: 'failed',
-    attempts: 2,
-    lastAttempt: 1790114789379,
-    message: 'Steam query quota reached (3 requests/hour per IP). Next request allowed in 1160s.',
-    source: 'manual',
-  },
-];
-
 let memoryQueue: QueuedMatch[] = (() => {
   let list: QueuedMatch[] = [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      list = JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        list = parsed;
+      }
     }
   } catch {
     // Ignore parse error
   }
 
   // Fallback: seed from basic tracked pending matches
-  if (!list || list.length === 0) {
+  if (list.length === 0) {
     const basic = getTrackedPendingMatches();
     if (basic.length > 0) {
       list = basic.map((item) => ({
@@ -127,20 +52,6 @@ let memoryQueue: QueuedMatch[] = (() => {
         source: item.source || 'manual',
       }));
     }
-  }
-
-  // Auto-restore backup if queue was emptied or not yet restored
-  if (list.length === 0 || localStorage.getItem('deadlock_queue_backup_restored_v2') !== 'true') {
-    BACKUP_QUEUE.forEach((b) => {
-      if (!list.some((existing) => existing.matchId === b.matchId)) {
-        list.push({ ...b });
-      }
-      saveTrackedPendingMatch(b.matchId, b.detectedAt, b.heroId, b.heroName, b.source);
-    });
-    try {
-      localStorage.setItem('deadlock_queue_backup_restored_v2', 'true');
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch {}
   }
 
   return list;
@@ -163,17 +74,6 @@ function persist(): void {
   } catch {
     // Storage quota
   }
-}
-
-export function restoreBackupQueue(): void {
-  BACKUP_QUEUE.forEach((b) => {
-    if (!memoryQueue.some((existing) => existing.matchId === b.matchId)) {
-      memoryQueue.push({ ...b });
-    }
-    saveTrackedPendingMatch(b.matchId, b.detectedAt, b.heroId, b.heroName, b.source);
-  });
-  persist();
-  notify();
 }
 
 export function getMatchQueue(): QueuedMatch[] {
