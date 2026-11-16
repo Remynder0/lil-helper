@@ -183,7 +183,7 @@ src/
 │   ├── HideoutSplashQuote.tsx                # Occult hideout splash quote overlay
 │   ├── PlayerStateBadge.tsx                  # Live game state badge (In Game / In Hideout / Disconnected)
 │   └── Toast.tsx                             # Global toast notification provider & hook
-└── test/                                     # Vitest + Testing Library unit & integration test suites (24 files)
+└── test/                                     # Vitest + Testing Library unit & integration test suites (25 files)
 ```
 
 #### Frontend Coding Standards
@@ -200,7 +200,7 @@ src/
 - **Teams**: 6 vs 6 (`The Hidden King` vs `The Archmother`).
 - **Lanes**: 3 duo lanes per team (`Yellow`, `Blue`, `Green` — 2 allied heroes vs 2 enemy heroes per lane).
 - **Draft Composition**: 1 played hero (`myHeroId`), 5 allied heroes (`allies`), 6 enemy heroes (`enemies`) = 12 unique heroes per match.
-- **Result**: `win`, `loss`, or `cancel` (Safe to Leave when an ally abandons on a loss).
+- **Result**: `win`, `loss` (always `loss` on `Penalized`/`PenalizedParty` or self `abandon_match_time_s > 0`), or `cancel` (Safe to Leave when another ally abandons on a loss).
 - **Lane Outcome**: `won`, `lost`, or `even` (computed by `src/services/api/laneOutcome.ts` using duo soul differential at 12m/9m and Tier 1 Guardian destruction timestamps).
 - **Ranked Rules (`src/services/ranked/`)**:
   - 11 Tiers (Initiate to Eternus), 6 subranks (I–VI) per tier, 1,000 points per subrank (Eternus II–VI transitions to server percentiles: 25%, 50%, 70%, 85%, 95%).
