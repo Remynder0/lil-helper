@@ -3,8 +3,42 @@ import { LANE_LABELS } from '../../types/match';
 import { getHeroById } from '../../data/heroes';
 import { HeroAvatar } from '../HeroAvatar';
 import { Sparkles, Users, ArrowRight, ArrowRightLeft, Pencil } from 'lucide-react';
-import { BestActionsAdvisorResult } from '../../services/analytics';
+import { BestActionsAdvisorResult, LaneDifficulty } from '../../services/analytics';
 import occultSeal from '../../assets/occult/seal.svg';
+
+const LANE_DIFFICULTY_STYLES: Record<
+  Exclude<LaneDifficulty, 'unknown'>,
+  { label: string; className: string; title: string }
+> = {
+  favorable: {
+    label: 'Favorable lane',
+    className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+    title: 'Historical laning phase (laneOutcome) is favorable for this matchup (not included in WR)',
+  },
+  neutral: {
+    label: 'Neutral lane',
+    className: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/35',
+    title: 'Historical laning phase (laneOutcome) is balanced for this matchup (not included in WR)',
+  },
+  hard: {
+    label: 'Hard lane',
+    className: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
+    title: 'Historical laning phase (laneOutcome) tends to be difficult early on (not included in WR)',
+  },
+};
+
+const LaneDifficultyBadge: React.FC<{ difficulty?: LaneDifficulty }> = ({ difficulty }) => {
+  if (!difficulty || difficulty === 'unknown') return null;
+  const style = LANE_DIFFICULTY_STYLES[difficulty];
+  return (
+    <span
+      className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${style.className}`}
+      title={style.title}
+    >
+      {style.label}
+    </span>
+  );
+};
 
 interface DraftDecisionTreeProps {
   bestActionsAdvisor: BestActionsAdvisorResult | null;
@@ -127,13 +161,14 @@ export const DraftDecisionTree: React.FC<DraftDecisionTreeProps> = ({
                       <div className="flex items-center gap-3">
                         <HeroAvatar heroId={bestOverall.heroId} size="md" isHighlighted />
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-black text-deadlock-steam">
                               {bestOverall.hero?.name}
                             </span>
                             <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#130d1e] border border-deadlock-arcane/40 text-purple-200">
                               {LANE_LABELS[bestOverall.lane]}
                             </span>
+                            <LaneDifficultyBadge difficulty={bestOverall.laneDifficulty} />
                           </div>
                           <div className="text-xs text-deadlock-win font-semibold mt-0.5">
                             {bestOverall.type === 'stay_current'
@@ -258,9 +293,19 @@ export const DraftDecisionTree: React.FC<DraftDecisionTreeProps> = ({
                             </div>
                           )}
 
-                          <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-[#130d1e] border border-deadlock-arcane/40 text-purple-200">
-                            {LANE_LABELS[bestOverall.lane]}
-                          </span>
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-[#130d1e] border border-deadlock-arcane/40 text-purple-200">
+                                {LANE_LABELS[bestOverall.lane]}
+                              </span>
+                              <LaneDifficultyBadge difficulty={bestOverall.laneDifficulty} />
+                            </div>
+                            {bestOverall.swapReason && (
+                              <span className="text-[10px] text-emerald-200/80">
+                                {bestOverall.swapReason}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="text-right font-mono shrink-0 pl-2">
@@ -305,9 +350,12 @@ export const DraftDecisionTree: React.FC<DraftDecisionTreeProps> = ({
                             </div>
                           </div>
 
-                          <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-[#130d1e] border border-deadlock-arcane/40 text-purple-200">
-                            {LANE_LABELS[bestSafe.lane]}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-[#130d1e] border border-deadlock-arcane/40 text-purple-200">
+                              {LANE_LABELS[bestSafe.lane]}
+                            </span>
+                            <LaneDifficultyBadge difficulty={bestSafe.laneDifficulty} />
+                          </div>
                         </div>
 
                         <div className="text-right font-mono shrink-0 pl-2">

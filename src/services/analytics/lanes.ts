@@ -10,6 +10,24 @@ import {
 import { getLaneSampleThreshold } from './global';
 
 /**
+ * Raw cumulative lane score: Win (+2), Even (+1), Loss (-2).
+ */
+export function calculateLaneScore(laneWins: number, laneEvens: number, laneLosses: number): number {
+  return (laneWins * 2) + (laneEvens * 1) - (laneLosses * 2);
+}
+
+/**
+ * Normalized Lane Dominance Rating (0% to 100%):
+ * Projects average score [-2, +2] onto [0, 100%] to remove volume bias.
+ */
+export function calculateLaneDominance(laneWins: number, laneEvens: number, laneLosses: number): number {
+  const total = laneWins + laneEvens + laneLosses;
+  if (total === 0) return 50;
+  const avgScore = calculateLaneScore(laneWins, laneEvens, laneLosses) / total;
+  return Math.round(((avgScore + 2) / 4) * 100);
+}
+
+/**
  * Computes lane-specific metrics across 3 lanes (Yellow, Blue, Green).
  * Gracefully ignores matches without lane data for 100% backwards-compatibility.
  */

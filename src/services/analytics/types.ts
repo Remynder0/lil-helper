@@ -158,6 +158,8 @@ export interface LaneAnalyticsSummary {
    DRAFT ADVISOR TYPES
    ========================================================================== */
 
+export type LaneDifficulty = 'favorable' | 'neutral' | 'hard' | 'unknown';
+
 export interface DraftAction {
   id: string;
   type: 'stay_current' | 'switch_hero_only' | 'swap_lane_only' | 'swap_lane_and_switch_hero';
@@ -172,6 +174,10 @@ export interface DraftAction {
   isSwapRequested: boolean; // true if this requires a teammate to accept a lane swap
   isRepresentative?: boolean;
   threshold?: number;
+  /** Separate early-game lane difficulty indicator derived from laneOutcome (excluded from WR calculation) */
+  laneDifficulty?: LaneDifficulty;
+  /** Human-readable explanation when a lane swap improves matchup and/or lane conditions */
+  swapReason?: string;
   title: string;
   description: string;
 }

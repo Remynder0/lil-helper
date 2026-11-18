@@ -73,11 +73,12 @@ The Rust backend provides **14 IPC commands** and is organized into **8 modules*
 ### 3. Frontend: React 19 + TypeScript 6 + Tailwind CSS 4 + Zustand 5 (`src/`)
 
 #### Architecture Overview
-- **Centralized Configuration (`src/config.ts`)**: Single source of truth for application constants and thresholds across 4 domains:
+- **Centralized Configuration (`src/config.ts`)**: Single source of truth for application constants and thresholds across 5 domains:
   - `RANKED_CHART_CONFIG` (sliding window size, presets, gap spacing expansion multiplier, SVG dimensions).
   - `ANALYTICS_SAMPLE_CONFIG` (5/10 representativeness rule thresholds for heroes and lanes).
   - `GAME_LOG_POLLING_CONFIG` (adaptive polling intervals: 2s active match, 4s hideout, 10s disconnected, 15s background).
   - `API_AND_TELEMETRY_CONFIG` (API refresh cooldown, telemetry buffer limits, toast auto-dismiss duration).
+  - `DRAFT_ADVISOR_CONFIG` (fixed mastery/6v6/lane/color weights under strict Analytics thresholds, `MIN_SWAP_GAIN_POINTS`, `laneDifficulty` thresholds).
 - **State Management (`src/stores/`)**:
   - `useMatchStore.ts`: Zustand store managing `matches`, `matchQueue`, `currentAccountId`, CRUD actions, Season 2 write-blocking, and memoized selectors (`selectAllHistoryMatches`, `selectTotalMatches`, `selectWinRate`).
   - `useUIStore.ts`: Zustand store managing active tab routing (`'log_match' | 'history' | 'analytics' | 'assistant' | 'logs'`, gating `'logs'` and `'log_match'` via `isDeveloperAuthorizedSync()`), modals (`isProfileModalOpen`, `isImportByIdModalOpen`), and streak/match highlighting (`highlightedMatchIds`, `highlightedStreakType`).
@@ -183,7 +184,7 @@ src/
 │   ├── HideoutSplashQuote.tsx                # Occult hideout splash quote overlay
 │   ├── PlayerStateBadge.tsx                  # Live game state badge (In Game / In Hideout / Disconnected)
 │   └── Toast.tsx                             # Global toast notification provider & hook
-└── test/                                     # Vitest + Testing Library unit & integration test suites (25 files)
+└── test/                                     # Vitest + Testing Library unit & integration test suites (28 files)
 ```
 
 #### Frontend Coding Standards

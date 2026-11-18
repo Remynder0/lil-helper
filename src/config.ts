@@ -134,3 +134,31 @@ export const API_AND_TELEMETRY_CONFIG = {
    */
   DEFAULT_TOAST_AUTO_DISMISS_DURATION_MS: 4000,
 } as const;
+
+export const DRAFT_ADVISOR_CONFIG = {
+  /**
+   * Fixed weights for the Hero Mastery-centered weighted average.
+   * Every factor uses exact Analytics win rates (0% when below its representativeness
+   * threshold, 100% of its fixed weight once the threshold is reached — no Bayesian smoothing).
+   */
+  HERO_MASTERY_WEIGHT: 10.0,
+  LANE_OPPONENT_DIRECT_WEIGHT: 2.0,
+  LANE_PARTNER_DIRECT_WEIGHT: 1.5,
+  GLOBAL_FALLBACK_MULTIPLIER: 0.5,
+  TEAM_6V6_ENEMY_WEIGHT: 1.5,
+  TEAM_6V6_ALLY_WEIGHT: 1.0,
+  LANE_COLOR_HERO_WEIGHT: 2.0,
+  LANE_COLOR_ACCOUNT_FALLBACK_WEIGHT: 1.5,
+
+  /**
+   * Minimum projected win rate improvement (+percentage points) required before recommending a lane swap.
+   * Safe bounds: 1 to 10 percentage points.
+   */
+  MIN_SWAP_GAIN_POINTS: 3,
+
+  /**
+   * Normalized lane dominance rating [0..100] thresholds for laneDifficulty badges.
+   */
+  LANE_DIFFICULTY_FAVORABLE_MIN_DOMINANCE: 65,
+  LANE_DIFFICULTY_HARD_MAX_DOMINANCE: 50,
+} as const;
