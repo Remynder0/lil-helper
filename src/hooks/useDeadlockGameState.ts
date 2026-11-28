@@ -8,9 +8,10 @@ import {
   isDeadlockGameRunning,
 } from '../services/logs/logWatcher';
 import { GAME_LOG_POLLING_CONFIG } from '../config';
-
-const DEFAULT_LOG_PATH =
-  'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Deadlock\\game\\citadel\\console.log';
+import {
+  loadUserSettings,
+  DEFAULT_DEADLOCK_LOG_PATH,
+} from '../services/storage/userSettings';
 
 /**
  * Adaptive polling intervals in milliseconds (configured centrally in src/config.ts).
@@ -40,7 +41,11 @@ function calculatePollingDelay(state: PlayerGameState, isVisible: boolean): numb
 
 export function useDeadlockGameState() {
   const [logPath, setLogPath] = useState<string>(() => {
-    return localStorage.getItem('deadlock_custom_log_path') || DEFAULT_LOG_PATH;
+    return (
+      loadUserSettings().customLogPath ||
+      localStorage.getItem('deadlock_custom_log_path') ||
+      DEFAULT_DEADLOCK_LOG_PATH
+    );
   });
 
   const [gameContext, setGameContext] = useState<ParsedGameContext>({
@@ -67,16 +72,32 @@ export function useDeadlockGameState() {
     latestStateRef.current = gameContext.state;
   }, [gameContext.state]);
 
-  // Auto-detect log path on start
+  // Auto-detect log path on start only when user has no saved custom override
   useEffect(() => {
+    if (loadUserSettings().customLogPath || localStorage.getItem('deadlock_custom_log_path')) {
+      return;
+    }
     async function autoDetect() {
       const detected = await detectDeadlockLogPath();
-      if (detected) {
+      if (detected && !loadUserSettings().customLogPath && !localStorage.getItem('deadlock_custom_log_path')) {
         setLogPath(detected);
         localStorage.setItem('deadlock_custom_log_path', detected);
       }
     }
     autoDetect();
+  }, []);
+
+  // React to live settings updates
+  useEffect(() => {
+    const handleSettingsUpdate = () => {
+      const nextPath =
+        loadUserSettings().customLogPath ||
+        localStorage.getItem('deadlock_custom_log_path') ||
+        DEFAULT_DEADLOCK_LOG_PATH;
+      setLogPath(nextPath);
+    };
+    window.addEventListener('deadlock_settings_updated', handleSettingsUpdate);
+    return () => window.removeEventListener('deadlock_settings_updated', handleSettingsUpdate);
   }, []);
 
   const pollLogs = useCallback(async (): Promise<PlayerGameState> => {

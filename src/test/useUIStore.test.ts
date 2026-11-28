@@ -44,6 +44,12 @@ describe('useUIStore – Navigation & Hash Routing', () => {
     expect(window.location.hash).toBe('#/assistant');
   });
 
+  it('switches to settings tab for any user', () => {
+    useUIStore.getState().setActiveTab('settings');
+    expect(useUIStore.getState().activeTab).toBe('settings');
+    expect(window.location.hash).toBe('#/settings');
+  });
+
   it('navigates to streak, sets highlight match IDs and activates history tab', () => {
     useUIStore.getState().setActiveTab('analytics');
     useUIStore.getState().navigateToStreak(['m1', 'm2', 'm3'], 'win');

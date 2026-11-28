@@ -279,7 +279,6 @@ export const LanePerformanceView: React.FC<LanePerformanceViewProps> = ({
         lanesConfig={lanesConfig}
         totalTrackedGames={totalTrackedGames}
         vialDisplayMode={vialDisplayMode}
-        onVialDisplayModeChange={setVialDisplayMode}
       />
 
       {/* ── SECTION 3: LANE CONVERSION TO MATCH VICTORY (SNOWBALL & COMEBACK) ── */}

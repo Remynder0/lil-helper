@@ -5,6 +5,7 @@ import { AnalyticsView } from './components/analytics/AnalyticsView';
 import { DraftAssistantView } from './components/draft/DraftAssistantView';
 import { ProfileConnectModal } from './components/profile/ProfileConnectModal';
 import { LogDashboardView } from './components/logs/LogDashboardView';
+import { SettingsView } from './components/settings/SettingsView';
 import { AppHeader } from './components/AppHeader';
 import { HideoutSplashQuote } from './components/HideoutSplashQuote';
 import { ImportMatchByIdModal } from './components/history/ImportMatchByIdModal';
@@ -289,8 +290,6 @@ const AppInner: React.FC = () => {
         isSyncing={isSyncing}
         cooldownRemaining={cooldownRemaining}
         onSync={() => handleSyncMatches(matches, setMatches)}
-        onExport={handleExport}
-        onTriggerImportFile={() => fileInputRef.current?.click()}
         onDisconnect={handleDisconnectProfile}
       />
 
@@ -384,6 +383,14 @@ const AppInner: React.FC = () => {
             matches={matches}
             onMatchesUpdated={setMatches}
           />
+        )}
+        {activeTab === 'settings' && (
+          <ErrorBoundary section="Settings">
+            <SettingsView
+              onExport={handleExport}
+              onTriggerImportFile={() => fileInputRef.current?.click()}
+            />
+          </ErrorBoundary>
         )}
       </main>
 

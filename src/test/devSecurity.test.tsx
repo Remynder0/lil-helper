@@ -130,8 +130,6 @@ describe('Developer Security Subsystem', () => {
             isSyncing={false}
             cooldownRemaining={0}
             onSync={vi.fn()}
-            onExport={vi.fn()}
-            onTriggerImportFile={vi.fn()}
             onDisconnect={vi.fn()}
           />
         </ToastProvider>
@@ -144,7 +142,10 @@ describe('Developer Security Subsystem', () => {
       });
 
       expect(screen.queryByText(/Log Dashboard & Console/i)).toBeNull();
-      expect(screen.getByText(/Export Matches/i)).toBeDefined();
+      expect(screen.getByText(/^Settings$/i)).toBeDefined();
+      expect(screen.getByText(/Switch Profile/i)).toBeDefined();
+      expect(screen.queryByText(/Export Matches/i)).toBeNull();
+      expect(screen.queryByText(/Import Matches/i)).toBeNull();
       expect(screen.getByText(/Disconnect/i)).toBeDefined();
     });
 
@@ -158,8 +159,6 @@ describe('Developer Security Subsystem', () => {
             isSyncing={false}
             cooldownRemaining={0}
             onSync={vi.fn()}
-            onExport={vi.fn()}
-            onTriggerImportFile={vi.fn()}
             onDisconnect={vi.fn()}
           />
         </ToastProvider>

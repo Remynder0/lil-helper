@@ -3,13 +3,12 @@ import { ConnectedProfile } from '../../types/match';
 import { useUIStore } from '../../stores/useUIStore';
 import {
   Activity,
-  Download,
-  Upload,
   RefreshCw,
   ChevronDown,
   LogOut,
   FolderSync,
   Search,
+  Settings,
 } from 'lucide-react';
 import { useDevAuthorization } from '../../services/devSecurity';
 
@@ -18,8 +17,6 @@ interface ProfileDropdownMenuProps {
   isSyncing: boolean;
   cooldownRemaining: number;
   onSync: () => void;
-  onExport: () => void;
-  onTriggerImportFile: () => void;
   onDisconnect: () => void;
 }
 
@@ -28,8 +25,6 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
   isSyncing,
   cooldownRemaining,
   onSync,
-  onExport,
-  onTriggerImportFile,
   onDisconnect,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -109,6 +104,19 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
               </button>
             )}
 
+            {/* Application Settings */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('settings');
+                setIsOpen(false);
+              }}
+              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
+            >
+              <Settings className="w-4 h-4 text-blue-400 shrink-0" />
+              <span>Settings</span>
+            </button>
+
             {/* Import Match by ID */}
             <button
               type="button"
@@ -131,36 +139,8 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
               }}
               className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
             >
-              <FolderSync className="w-4 h-4 text-blue-400 shrink-0" />
+              <FolderSync className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>Switch Profile</span>
-            </button>
-
-            <div className="h-px bg-deadlock-border/60 my-1" />
-
-            {/* Export Matches */}
-            <button
-              type="button"
-              onClick={() => {
-                onExport();
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Download className="w-4 h-4 text-deadlock-hidden-king shrink-0" />
-              <span>Export Matches (JSON)</span>
-            </button>
-
-            {/* Import Matches */}
-            <button
-              type="button"
-              onClick={() => {
-                onTriggerImportFile();
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Upload className="w-4 h-4 text-deadlock-archmother shrink-0" />
-              <span>Import Matches (JSON)</span>
             </button>
 
             <div className="h-px bg-deadlock-border/60 my-1" />

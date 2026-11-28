@@ -59,6 +59,14 @@ export function useDraftSession({ gameContext }: UseDraftSessionOptions): UseDra
     return loadUserSettings().draftMode === 'manual';
   });
 
+  useEffect(() => {
+    const handleSettingsUpdate = () => {
+      setIsManualMode(loadUserSettings().draftMode === 'manual');
+    };
+    window.addEventListener('deadlock_settings_updated', handleSettingsUpdate);
+    return () => window.removeEventListener('deadlock_settings_updated', handleSettingsUpdate);
+  }, []);
+
   // Collapsible state for The 3 Duo Lanes Astral Alignment board
   const [isLanesCollapsed, setIsLanesCollapsed] = useState<boolean>(() => initialSession.isLanesCollapsed);
   const autoCollapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

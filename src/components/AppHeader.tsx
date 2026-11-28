@@ -18,8 +18,6 @@ interface AppHeaderProps {
   isSyncing: boolean;
   cooldownRemaining: number;
   onSync: () => void;
-  onExport: () => void;
-  onTriggerImportFile: () => void;
   onDisconnect: () => void;
 }
 
@@ -29,8 +27,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   isSyncing,
   cooldownRemaining,
   onSync,
-  onExport,
-  onTriggerImportFile,
   onDisconnect,
 }) => {
   const activeTab = useUIStore((s) => s.activeTab);
@@ -145,8 +141,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               isSyncing={isSyncing}
               cooldownRemaining={cooldownRemaining}
               onSync={onSync}
-              onExport={onExport}
-              onTriggerImportFile={onTriggerImportFile}
               onDisconnect={onDisconnect}
             />
           ) : (

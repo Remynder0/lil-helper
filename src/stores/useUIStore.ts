@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { isDeveloperAuthorizedSync } from '../services/devSecurity';
 
-export type AppTab = 'log_match' | 'history' | 'analytics' | 'assistant' | 'logs';
+export type AppTab = 'log_match' | 'history' | 'analytics' | 'assistant' | 'logs' | 'settings';
 
 const VALID_TABS: Record<string, AppTab> = {
   history: 'history',
@@ -9,6 +9,7 @@ const VALID_TABS: Record<string, AppTab> = {
   assistant: 'assistant',
   logs: 'logs',
   log_match: 'log_match',
+  settings: 'settings',
 };
 
 function getTabFromHash(): AppTab {

@@ -81,7 +81,7 @@ The Rust backend provides **14 IPC commands** and is organized into **8 modules*
   - `DRAFT_ADVISOR_CONFIG` (fixed mastery/6v6/lane/color weights under strict Analytics thresholds, `MIN_SWAP_GAIN_POINTS`, `laneDifficulty` thresholds).
 - **State Management (`src/stores/`)**:
   - `useMatchStore.ts`: Zustand store managing `matches`, `matchQueue`, `currentAccountId`, CRUD actions, Season 2 write-blocking, and memoized selectors (`selectAllHistoryMatches`, `selectTotalMatches`, `selectWinRate`).
-  - `useUIStore.ts`: Zustand store managing active tab routing (`'log_match' | 'history' | 'analytics' | 'assistant' | 'logs'`, gating `'logs'` and `'log_match'` via `isDeveloperAuthorizedSync()`), modals (`isProfileModalOpen`, `isImportByIdModalOpen`), and streak/match highlighting (`highlightedMatchIds`, `highlightedStreakType`).
+  - `useUIStore.ts`: Zustand store managing active tab routing (`'log_match' | 'history' | 'analytics' | 'assistant' | 'logs' | 'settings'`, gating `'logs'` and `'log_match'` via `isDeveloperAuthorizedSync()`), modals (`isProfileModalOpen`, `isImportByIdModalOpen`), and streak/match highlighting (`highlightedMatchIds`, `highlightedStreakType`).
 - **Dual-Environment & Cloud Persistence (`src/services/storage/`)**:
   - `storage.ts` abstracts Tauri `invoke()` in desktop mode and `localStorage` in web mode, scoped by `accountId`, and exposes `combineMatchesWithPriority` (`Local > SupaCloud > API`).
   - `cloudSync.ts` + `supabaseClient.ts` provide bidirectional synchronization with Supabase PostgreSQL (`match_histories` table) and an offline retry queue (`deadlock_cloud_pending_sync_v1`).
@@ -117,7 +117,7 @@ src/
 │   │   ├── storage.ts                        # Multi-account Tauri IPC / localStorage abstraction & priority merge
 │   │   ├── cloudSync.ts                      # Bidirectional Supabase Cloud Sync & offline retry queue
 │   │   ├── supabaseClient.ts                 # Supabase client initialization
-│   │   ├── userSettings.ts                   # User settings persistence (API key, log path, vialDisplayMode)
+│   │   ├── userSettings.ts                   # User settings persistence (display, draft, notification & log path preferences)
 │   │   └── draftStorage.ts                   # Defensive localStorage persistence for Draft Assistant
 │   ├── ranked/                               # Ranked MMR, Season Gate & Chart engine
 │   │   ├── seasonConfig.ts                   # Season 1 / Season 2 boundary detection & recording guard
@@ -166,7 +166,9 @@ src/
 │   │   └── ImportMatchByIdModal.tsx          # Direct match import modal by numeric ID & timestamp
 │   ├── profile/                              # Steam profile & account management
 │   │   ├── ProfileConnectModal.tsx           # Steam profile search, Steam OpenID login & connection modal
-│   │   └── ProfileDropdownMenu.tsx           # Profile dropdown (Cloud Sync [dev], JSON export/import, switch profile)
+│   │   └── ProfileDropdownMenu.tsx           # Profile dropdown (Settings, Cloud Sync [dev], Import Match by ID, Switch Profile)
+│   ├── settings/                             # Application preferences
+│   │   └── SettingsView.tsx                  # Centralized Settings view (Display, Draft Assistant, Game Integration, Data & Backup)
 │   ├── logs/                                 # Diagnostic & Logs Dashboard (developer mode only)
 │   │   ├── LogDashboardView.tsx              # Diagnostic & Logs Dashboard orchestrator
 │   │   ├── ApiTelemetryPanel.tsx             # Last 10 HTTP API requests panel
@@ -184,7 +186,7 @@ src/
 │   ├── HideoutSplashQuote.tsx                # Occult hideout splash quote overlay
 │   ├── PlayerStateBadge.tsx                  # Live game state badge (In Game / In Hideout / Disconnected)
 │   └── Toast.tsx                             # Global toast notification provider & hook
-└── test/                                     # Vitest + Testing Library unit & integration test suites (28 files)
+└── test/                                     # Vitest + Testing Library unit & integration test suites (29 files)
 ```
 
 #### Frontend Coding Standards

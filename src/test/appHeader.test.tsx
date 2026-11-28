@@ -37,8 +37,6 @@ describe('AppHeader Navigation & Layout', () => {
           isSyncing={false}
           cooldownRemaining={0}
           onSync={vi.fn()}
-          onExport={vi.fn()}
-          onTriggerImportFile={vi.fn()}
           onDisconnect={vi.fn()}
         />
       </ToastProvider>
@@ -63,8 +61,6 @@ describe('AppHeader Navigation & Layout', () => {
           isSyncing={false}
           cooldownRemaining={0}
           onSync={vi.fn()}
-          onExport={vi.fn()}
-          onTriggerImportFile={vi.fn()}
           onDisconnect={vi.fn()}
         />
       </ToastProvider>
@@ -89,8 +85,6 @@ describe('ProfileDropdownMenu Refresh Button', () => {
           isSyncing={false}
           cooldownRemaining={0}
           onSync={vi.fn()}
-          onExport={vi.fn()}
-          onTriggerImportFile={vi.fn()}
           onDisconnect={vi.fn()}
         />
       </ToastProvider>
@@ -110,8 +104,6 @@ describe('ProfileDropdownMenu Refresh Button', () => {
           isSyncing={false}
           cooldownRemaining={105} // 1m 45s
           onSync={vi.fn()}
-          onExport={vi.fn()}
-          onTriggerImportFile={vi.fn()}
           onDisconnect={vi.fn()}
         />
       </ToastProvider>

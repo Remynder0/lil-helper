@@ -92,8 +92,11 @@ describe('storageMigration – Versioning de Schéma de Données', () => {
       },
       settings: {
         shieldDisplayMode: 'badges',
+        vialDisplayMode: 'echarts',
         draftMode: 'ocr',
         autoNavigateToDraft: true,
+        toastDurationMs: 4000,
+        customLogPath: '',
       },
     });
 

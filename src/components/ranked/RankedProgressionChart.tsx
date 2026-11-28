@@ -3,7 +3,6 @@ import { Match } from '../../types/match';
 import type { Hero } from '../../data/heroes';
 import {
   loadUserSettings,
-  saveUserSettings,
   ShieldDisplayMode,
 } from '../../services/storage/userSettings';
 import {
@@ -143,11 +142,6 @@ export const RankedProgressionChart: React.FC<RankedProgressionChartProps> = ({
     return () => window.removeEventListener('deadlock_settings_updated', handleSettingsUpdate);
   }, []);
 
-  const handleShieldDisplayModeChange = (mode: ShieldDisplayMode) => {
-    setShieldDisplayMode(mode);
-    saveUserSettings({ shieldDisplayMode: mode });
-  };
-
   const showFloatingBadges = shieldDisplayMode === 'badges';
   const showTooltipShields = shieldDisplayMode === 'tooltip';
   const isAllMode = rangeFilter === 'all';
@@ -253,35 +247,6 @@ export const RankedProgressionChart: React.FC<RankedProgressionChartProps> = ({
               }`}
             >
               Last {RANKED_CHART_CONFIG.PRESET_LAST_MATCHES_SECONDARY_COUNT}
-            </button>
-          </div>
-
-          {/* Shield Display Mode Switcher (Badges vs Tooltip) */}
-          <div className="flex items-center bg-deadlock-dark/80 p-0.5 rounded-lg border border-deadlock-border/60" title="Shield Display Style">
-            <button
-              type="button"
-              onClick={() => handleShieldDisplayModeChange('badges')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors flex items-center gap-1.5 ${
-                shieldDisplayMode === 'badges'
-                  ? 'bg-deadlock-accent/25 text-deadlock-accent font-bold'
-                  : 'text-deadlock-muted hover:text-deadlock-steam'
-              }`}
-              title="Badges (New version: Blue/Rose shields floating above match nodes)"
-            >
-              <Shield className="w-3 h-3 text-sky-400 fill-sky-500/80" />
-              <span>Badges</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleShieldDisplayModeChange('tooltip')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                shieldDisplayMode === 'tooltip'
-                  ? 'bg-deadlock-accent/25 text-deadlock-accent font-bold'
-                  : 'text-deadlock-muted hover:text-deadlock-steam'
-              }`}
-              title="Tooltip (Classic version: Shields inside hover tooltip)"
-            >
-              Tooltip
             </button>
           </div>
         </div>
