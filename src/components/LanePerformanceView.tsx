@@ -98,125 +98,156 @@ export const LanePerformanceView: React.FC<LanePerformanceViewProps> = ({ matche
         </div>
       </div>
 
-      {/* SECTION 1: 3 LANE CARDS (Yellow, Blue, Green) */}
+      {/* SECTION 1: 3 LANE CARDS (Yellow, Blue, Green) WITH VERTICAL GAUGES */}
       <div>
-        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-300 mb-3 flex items-center gap-2">
-          <Compass className="w-4 h-4 text-deadlock-accent" />
-          <span>Performance Across the 3 Lanes</span>
+        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-300 mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-deadlock-accent" />
+            <span>Lane Performance & Outcome Gauges</span>
+          </div>
+          <span className="text-[11px] text-deadlock-muted font-normal lowercase">
+            gauge height scaled by games played ({laneStats.totalLaneTrackedMatches} total games)
+          </span>
         </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Yellow Lane */}
-          {(() => {
-            const stat = laneStats.lanes.yellow;
-            return (
-              <div className="bg-deadlock-panel border border-yellow-500/40 rounded-xl p-4 flex flex-col gap-3 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-500/5 rounded-full blur-xl pointer-events-none" />
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-yellow-400 shadow-sm shadow-yellow-400" />
-                    <span className="font-bold text-sm text-yellow-300">Yellow Lane</span>
-                  </div>
-                  <span className="text-xs text-deadlock-muted font-mono">{stat.matches} games</span>
-                </div>
+        {(() => {
+          const totalGames = Math.max(laneStats.totalLaneTrackedMatches, 1);
 
-                <div className="flex items-baseline justify-between mt-1">
-                  <div>
-                    <div className="text-3xl font-black text-white font-mono">
-                      {stat.wins + stat.losses > 0 ? `${stat.winRate}%` : 'N/A'}
-                    </div>
-                    <div className="text-[11px] text-deadlock-muted mt-0.5">
-                      Match: {stat.wins}W - {stat.losses}L
-                    </div>
-                  </div>
+          const lanesConfig = [
+            {
+              key: 'yellow' as const,
+              label: 'Yellow Lane',
+              colorClass: 'text-yellow-300',
+              borderClass: 'border-yellow-500/40',
+              dotClass: 'bg-yellow-400 shadow-yellow-400',
+              glowClass: 'bg-yellow-500/5',
+              stat: laneStats.lanes.yellow,
+            },
+            {
+              key: 'blue' as const,
+              label: 'Blue Lane',
+              colorClass: 'text-blue-300',
+              borderClass: 'border-blue-500/40',
+              dotClass: 'bg-blue-400 shadow-blue-400',
+              glowClass: 'bg-blue-500/5',
+              stat: laneStats.lanes.blue,
+            },
+            {
+              key: 'green' as const,
+              label: 'Green Lane',
+              colorClass: 'text-emerald-300',
+              borderClass: 'border-emerald-500/40',
+              dotClass: 'bg-emerald-400 shadow-emerald-400',
+              glowClass: 'bg-emerald-500/5',
+              stat: laneStats.lanes.green,
+            },
+          ];
 
-                  <div className="text-right">
-                    <div className="text-xs font-bold text-gray-200">
-                      Lane: <span className="text-deadlock-win">{stat.laneWins}W</span> - <span className="text-deadlock-loss">{stat.laneLosses}L</span>
-                    </div>
-                    <div className="text-[10px] text-deadlock-muted">
-                      {stat.laneEvens} even
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+              {lanesConfig.map(({ key, label, colorClass, borderClass, dotClass, glowClass, stat }) => {
+                const totalOutcomes = stat.laneWins + stat.laneEvens + stat.laneLosses;
 
-          {/* Blue Lane */}
-          {(() => {
-            const stat = laneStats.lanes.blue;
-            return (
-              <div className="bg-deadlock-panel border border-blue-500/40 rounded-xl p-4 flex flex-col gap-3 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full blur-xl pointer-events-none" />
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-blue-400 shadow-sm shadow-blue-400" />
-                    <span className="font-bold text-sm text-blue-300">Blue Lane</span>
-                  </div>
-                  <span className="text-xs text-deadlock-muted font-mono">{stat.matches} games</span>
-                </div>
+                // Scale gauge height relative to total games played across all lanes (min 15% so bar remains visible if played)
+                const heightFraction = stat.matches / totalGames;
+                const gaugeHeightPercent = stat.matches > 0 ? Math.max(15, Math.round(heightFraction * 100)) : 0;
 
-                <div className="flex items-baseline justify-between mt-1">
-                  <div>
-                    <div className="text-3xl font-black text-white font-mono">
-                      {stat.wins + stat.losses > 0 ? `${stat.winRate}%` : 'N/A'}
-                    </div>
-                    <div className="text-[11px] text-deadlock-muted mt-0.5">
-                      Match: {stat.wins}W - {stat.losses}L
-                    </div>
-                  </div>
+                const winPct = totalOutcomes > 0 ? Math.round((stat.laneWins / totalOutcomes) * 100) : 0;
+                const evenPct = totalOutcomes > 0 ? Math.round((stat.laneEvens / totalOutcomes) * 100) : 0;
+                const lossPct = totalOutcomes > 0 ? Math.round((stat.laneLosses / totalOutcomes) * 100) : 0;
 
-                  <div className="text-right">
-                    <div className="text-xs font-bold text-gray-200">
-                      Lane: <span className="text-deadlock-win">{stat.laneWins}W</span> - <span className="text-deadlock-loss">{stat.laneLosses}L</span>
-                    </div>
-                    <div className="text-[10px] text-deadlock-muted">
-                      {stat.laneEvens} even
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+                const fullTooltip = `Lane Outcomes (${totalOutcomes} total):\n• Won: ${stat.laneWins} (${winPct}%)\n• Even: ${stat.laneEvens} (${evenPct}%)\n• Lost: ${stat.laneLosses} (${lossPct}%)`;
 
-          {/* Green Lane */}
-          {(() => {
-            const stat = laneStats.lanes.green;
-            return (
-              <div className="bg-deadlock-panel border border-emerald-500/40 rounded-xl p-4 flex flex-col gap-3 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none" />
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400" />
-                    <span className="font-bold text-sm text-emerald-300">Green Lane</span>
-                  </div>
-                  <span className="text-xs text-deadlock-muted font-mono">{stat.matches} games</span>
-                </div>
+                return (
+                  <div
+                    key={key}
+                    className={`bg-deadlock-panel border ${borderClass} rounded-xl p-4 flex flex-col gap-4 relative overflow-hidden transition-all`}
+                  >
+                    <div className={`absolute top-0 right-0 w-28 h-28 ${glowClass} rounded-full blur-xl pointer-events-none`} />
 
-                <div className="flex items-baseline justify-between mt-1">
-                  <div>
-                    <div className="text-3xl font-black text-white font-mono">
-                      {stat.wins + stat.losses > 0 ? `${stat.winRate}%` : 'N/A'}
+                    {/* Lane Header */}
+                    <div className="flex items-center justify-between z-10">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-3 h-3 rounded-full shadow-sm ${dotClass}`} />
+                        <span className={`font-bold text-sm ${colorClass}`}>{label}</span>
+                      </div>
+                      <span className="text-xs text-deadlock-muted font-mono bg-deadlock-dark/80 px-2 py-0.5 rounded border border-deadlock-border/60">
+                        {stat.matches} {stat.matches === 1 ? 'game' : 'games'}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-deadlock-muted mt-0.5">
-                      Match: {stat.wins}W - {stat.losses}L
-                    </div>
-                  </div>
 
-                  <div className="text-right">
-                    <div className="text-xs font-bold text-gray-200">
-                      Lane: <span className="text-deadlock-win">{stat.laneWins}W</span> - <span className="text-deadlock-loss">{stat.laneLosses}L</span>
-                    </div>
-                    <div className="text-[10px] text-deadlock-muted">
-                      {stat.laneEvens} even
+                    {/* Gauge & Win Rate Row */}
+                    <div className="flex items-center justify-center gap-5 z-10 py-1">
+                      {/* Vertical Segmented Gauge (Green / White / Red) */}
+                      <div className="flex flex-col items-center gap-1.5">
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-deadlock-muted">
+                          Lane Outcome
+                        </span>
+                        {/* Gauge Container (fixed height 192px / h-48, width w-11, inner bar height scaled to total games) */}
+                        <div
+                          className="w-11 h-48 bg-deadlock-dark/90 rounded-xl p-1.5 border border-deadlock-border/70 flex flex-col justify-end relative shadow-inner cursor-pointer"
+                          title={fullTooltip}
+                        >
+                          {stat.matches > 0 && totalOutcomes > 0 ? (
+                            <div
+                              style={{ height: `${gaugeHeightPercent}%` }}
+                              className="w-full rounded-lg overflow-hidden flex flex-col-reverse gap-0.5 transition-all duration-500 shadow-md p-0.5 bg-black/40"
+                              title={fullTooltip}
+                            >
+                              {/* Discrete segments for Lost (Red) */}
+                              {Array.from({ length: stat.laneLosses }).map((_, i) => (
+                                <div
+                                  key={`loss-${i}`}
+                                  className="w-full flex-1 min-h-[3px] rounded-[2px] bg-red-500 hover:brightness-125 transition-all"
+                                  title={`Lane Lost: ${stat.laneLosses} (${lossPct}%)\n${fullTooltip}`}
+                                />
+                              ))}
+
+                              {/* Discrete segments for Even (White) */}
+                              {Array.from({ length: stat.laneEvens }).map((_, i) => (
+                                <div
+                                  key={`even-${i}`}
+                                  className="w-full flex-1 min-h-[3px] rounded-[2px] bg-gray-100 hover:bg-white transition-all"
+                                  title={`Lane Even: ${stat.laneEvens} (${evenPct}%)\n${fullTooltip}`}
+                                />
+                              ))}
+
+                              {/* Discrete segments for Won (Green) */}
+                              {Array.from({ length: stat.laneWins }).map((_, i) => (
+                                <div
+                                  key={`win-${i}`}
+                                  className="w-full flex-1 min-h-[3px] rounded-[2px] bg-emerald-500 hover:brightness-125 transition-all"
+                                  title={`Lane Won: ${stat.laneWins} (${winPct}%)\n${fullTooltip}`}
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[10px] text-deadlock-muted italic text-center px-1">
+                              No lane data
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Game Winrate to the right of the gauge (compact width) */}
+                      <div className="flex flex-col items-center justify-center py-4 px-3 rounded-xl bg-deadlock-dark/70 border border-deadlock-border/40 text-center w-32 shrink-0">
+                        <span className="text-[10px] uppercase tracking-wider font-bold text-deadlock-muted whitespace-nowrap">
+                          Game Win Rate
+                        </span>
+                        <div className="text-2xl font-black text-white font-mono mt-1">
+                          {stat.wins + stat.losses > 0 ? `${stat.winRate}%` : 'N/A'}
+                        </div>
+                        <span className="text-[11px] text-deadlock-muted font-mono mt-1 whitespace-nowrap">
+                          {stat.wins}W - {stat.losses}L {stat.cancels > 0 ? `(${stat.cancels} C)` : ''}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
 
       {/* SECTION 2: LANE RESULT CONVERSION (Win rate when winning vs losing lane) */}
