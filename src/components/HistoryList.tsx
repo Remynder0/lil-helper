@@ -1,7 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { HeroAvatar } from './HeroAvatar';
-import { getHeroById } from '../data/heroes';
-import { Match, Side, MatchResult, SIDE_LABELS, RESULT_LABELS, LANE_LABELS, LANE_OUTCOME_LABELS } from '../types/match';
+import { HEROES, getHeroById } from '../data/heroes';
+import { Match, Side, MatchResult, SIDE_LABELS, RESULT_LABELS, LANE_LABELS, LANE_OUTCOME_LABELS, ConnectedProfile } from '../types/match';
+import { fetchPlayerRankStanding, PlayerRankStanding } from '../services/deadlockApi';
+import occultBadge from '../assets/occult/badge.svg';
+import victorianBadge from '../assets/victorian-metal/badge.svg';
+import victorianDivider from '../assets/victorian-metal/divider.svg';
+import artDecoBadge from '../assets/art-deco/badge.svg';
 import {
   Trophy,
   Skull,
@@ -15,21 +20,65 @@ import {
   ChevronUp,
   RotateCcw,
   Swords,
+  Flame,
+  Shield,
+  TrendingUp,
 } from 'lucide-react';
 
 interface HistoryListProps {
   matches: Match[];
+  profile?: ConnectedProfile | null;
   onEditMatch: (match: Match) => void;
   onDeleteMatch: (id: string) => void;
+  onHeroFilterChange?: (heroId: number | null) => void;
+  highlightedMatchIds?: string[] | null;
+  highlightedStreakType?: 'win' | 'loss' | null;
+  onClearHighlight?: () => void;
   className?: string;
 }
 
 export const HistoryList: React.FC<HistoryListProps> = ({
   matches,
+  profile,
   onEditMatch,
   onDeleteMatch,
+  onHeroFilterChange,
+  highlightedMatchIds,
+  highlightedStreakType,
+  onClearHighlight,
   className = '',
 }) => {
+  // Rank Standing state
+  const [rankStanding, setRankStanding] = useState<PlayerRankStanding | null>(null);
+  const [isLoadingRank, setIsLoadingRank] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!profile?.accountId) {
+      setRankStanding(null);
+      return;
+    }
+    let isMounted = true;
+    setIsLoadingRank(true);
+    fetchPlayerRankStanding(profile.accountId)
+      .then((data) => {
+        if (isMounted) {
+          setRankStanding(data);
+        }
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch player rank standing:', err);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingRank(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [profile?.accountId]);
+
   // Filter states
   const [heroFilter, setHeroFilter] = useState<number | 'all'>('all');
   const [outcomeFilter, setOutcomeFilter] = useState<MatchResult | 'all'>('all');
@@ -83,6 +132,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     setHeroFilter('all');
     setOutcomeFilter('all');
     setSideFilter('all');
+    onHeroFilterChange?.(null);
   };
 
   const hasActiveFilters =
@@ -92,29 +142,176 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     setExpandedMatchId((prev) => (prev === id ? null : id));
   };
 
+  // Scroll to streak and reset filters when highlightedMatchIds changes
+  useEffect(() => {
+    if (highlightedMatchIds && highlightedMatchIds.length > 0) {
+      setHeroFilter('all');
+      setOutcomeFilter('all');
+      setSideFilter('all');
+      onHeroFilterChange?.(null);
+
+      const timer = setTimeout(() => {
+        for (const id of highlightedMatchIds) {
+          const el = document.getElementById(`match-${id}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            break;
+          }
+        }
+      }, 150);
+      return () => clearTimeout(timer);
+    }
+  }, [highlightedMatchIds, onHeroFilterChange]);
+
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
+      {/* Player Official Rank, Demotion Protection Shields & Percentile Banner */}
+      {profile?.accountId && rankStanding && (
+        <div className="steam-glass steam-panel rounded-xl p-4 sm:p-5 border border-deadlock-brass/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative overflow-hidden shadow-[0_4px_24px_rgba(0,0,0,0.6)]">
+          {/* Rotating celestial sigil in corner background */}
+          <div className="absolute -right-4 -top-6 pointer-events-none opacity-30">
+            <img src={occultBadge} alt="" aria-hidden="true" className="w-[180px] h-[180px] animate-[spin_30s_linear_infinite]" />
+          </div>
+
+          <div className="flex items-center gap-4 relative z-10">
+            {/* Rank badge from Deadlock API */}
+            <div className="relative shrink-0 flex items-center justify-center">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 relative flex items-center justify-center drop-shadow-[0_4px_16px_rgba(230,175,46,0.35)]">
+                <img
+                  src={rankStanding.badgeImageUrl}
+                  alt={`${rankStanding.tierName} ${rankStanding.subrankRoman}`}
+                  className="w-full h-full object-contain filter drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] hover:scale-105 transition-transform duration-200"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = `https://api.deadlock-api.com/v1/players/${profile.accountId}/rank/image`;
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col">
+              {rankStanding.calibrationGamesRemaining > 0 && (
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-300">
+                    Calibrating ({rankStanding.calibrationGamesRemaining} left)
+                  </span>
+                </div>
+              )}
+              <h2 className="text-xl sm:text-2xl font-bold text-deadlock-steam tracking-wide drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] flex items-center gap-2">
+                <span>{rankStanding.tierName}</span>
+                <span className="text-deadlock-accent font-serif tracking-wider">{rankStanding.subrankRoman}</span>
+              </h2>
+
+              {/* Subrank progress bar */}
+              {rankStanding.progressMax > 0 && (
+                <div className="flex flex-col gap-1 mt-1 w-48 sm:w-56">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-deadlock-muted">Progress</span>
+                    <span className="text-deadlock-accent font-bold">
+                      {rankStanding.progress.toLocaleString()} / {rankStanding.progressMax.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-deadlock-dark/80 overflow-hidden border border-deadlock-border/40">
+                    <div
+                      className="h-full bg-gradient-to-r from-deadlock-brass to-deadlock-accent transition-all duration-500 rounded-full"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, (rankStanding.progress / rankStanding.progressMax) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right section: Demotion Protection Shields & Global Server Percentile */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 relative z-10 w-full md:w-auto justify-start md:justify-end">
+            {/* Demotion Protection Shields (Icon-only, no text label) */}
+            <div
+              className="steam-glass px-3.5 py-2.5 rounded-xl border border-deadlock-brass/30 flex items-center justify-center bg-deadlock-dark/50 shadow-inner"
+              title={`${rankStanding.demotionProtectionGames ?? 0} / ${rankStanding.maxDemotionProtectionGames || (rankStanding.subrank === 1 ? 5 : 2)} Demotion Protection`}
+            >
+              <div className="flex items-center gap-1.5">
+                {Array.from({
+                  length:
+                    rankStanding.maxDemotionProtectionGames ||
+                    (rankStanding.subrank === 1 ? 5 : 2),
+                }).map((_, i) => {
+                  const isFilled = i < (rankStanding.demotionProtectionGames ?? 0);
+                  return isFilled ? (
+                    <Shield
+                      key={i}
+                      className="w-6 h-6 fill-emerald-400 text-emerald-300 drop-shadow-[0_0_10px_rgba(52,211,153,0.8)] transition-transform hover:scale-110"
+                    />
+                  ) : (
+                    <Shield
+                      key={i}
+                      className="w-6 h-6 text-zinc-500/60 fill-zinc-900/60 stroke-[1.5] transition-transform hover:scale-110"
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Global Server Percentile */}
+            <div className="steam-glass px-3.5 py-2 rounded-xl border border-deadlock-brass/30 flex items-center gap-3 bg-deadlock-dark/40 shadow-inner">
+              <div className="p-1.5 rounded-lg bg-deadlock-card/80 border border-deadlock-border/60">
+                <TrendingUp className="w-4 h-4 text-deadlock-accent" />
+              </div>
+              <div className="flex flex-col text-left">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-deadlock-muted">
+                    Percentile
+                  </span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-deadlock-accent/20 text-deadlock-accent font-mono font-bold">
+                    {rankStanding.topPercentileFormatted}
+                  </span>
+                </div>
+                <span className="text-xs font-semibold text-deadlock-steam">
+                  {rankStanding.betterThanFormatted}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Loading Skeleton */}
+      {profile?.accountId && isLoadingRank && !rankStanding && (
+        <div className="steam-glass steam-panel rounded-xl p-5 border border-deadlock-brass/30 animate-pulse flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-xl bg-deadlock-dark/60 border border-deadlock-border/50" />
+            <div className="flex flex-col gap-2">
+              <div className="w-24 h-3 bg-deadlock-dark/60 rounded" />
+              <div className="w-36 h-5 bg-deadlock-dark/60 rounded" />
+            </div>
+          </div>
+          <div className="w-48 h-10 bg-deadlock-dark/60 rounded" />
+        </div>
+      )}
+
+
       {/* Filter Toolbar */}
-      <div className="bg-deadlock-panel border border-deadlock-border rounded-xl p-4 flex flex-col gap-4">
+      <div className="steam-glass steam-panel rounded-xl p-4 flex flex-col gap-3 relative border border-deadlock-border/80">
         {/* Top Header of Filter Toolbar: Title & Filtered Winrate badge */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-deadlock-border/60">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-deadlock-muted" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-200">
+            <img src={victorianBadge} alt="" aria-hidden="true" className="w-[18px] h-[18px] shrink-0 animate-[spin_20s_linear_infinite] opacity-70" />
+            <Filter className="w-4 h-4 text-deadlock-accent" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-deadlock-steam">
               Filter Matches ({filteredMatches.length} of {matches.length})
             </h3>
           </div>
 
           {/* Dynamic Filtered Winrate Badge */}
-          <div className="flex items-center gap-3 bg-deadlock-dark px-3 py-1.5 rounded-lg border border-deadlock-border">
+          <div className="brass-plate px-3 py-1.5 rounded-lg flex items-center gap-3 border border-deadlock-border/80">
             <span className="text-xs text-deadlock-muted">Filtered Winrate:</span>
             <span
-              className={`text-xs font-extrabold ${
+              className={`text-xs font-mono font-bold px-1.5 py-0.5 rounded ${
                 filteredWinRate >= 50
-                  ? 'text-deadlock-win'
+                  ? 'bg-deadlock-win/20 text-deadlock-win border border-deadlock-win/40 shadow-sm'
                   : filteredDecided > 0
-                  ? 'text-deadlock-loss'
-                  : 'text-white'
+                  ? 'bg-deadlock-loss/20 text-deadlock-loss border border-deadlock-loss/40 shadow-sm'
+                  : 'text-deadlock-steam'
               }`}
             >
               {filteredDecided > 0 ? `${filteredWinRate}%` : 'N/A'}
@@ -128,7 +325,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="flex items-center gap-1 text-[11px] text-deadlock-muted hover:text-white transition-colors"
+                  className="flex items-center gap-1 text-[11px] text-deadlock-accent hover:text-white transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reset</span>
@@ -137,6 +334,8 @@ export const HistoryList: React.FC<HistoryListProps> = ({
             )}
           </div>
         </div>
+
+        <img src={victorianDivider} alt="" aria-hidden="true" className="w-full h-3 object-cover my-3 opacity-60" />
 
         {/* Hero Icons Filter Bar */}
         <div className="flex flex-col gap-1.5">
@@ -147,11 +346,14 @@ export const HistoryList: React.FC<HistoryListProps> = ({
             {/* All Heroes Button */}
             <button
               type="button"
-              onClick={() => setHeroFilter('all')}
+              onClick={() => {
+                setHeroFilter('all');
+                onHeroFilterChange?.(null);
+              }}
               className={`px-3 py-2 rounded-lg text-xs font-bold transition-all ${
                 heroFilter === 'all'
-                  ? 'bg-white text-black shadow-md shadow-white/10 ring-2 ring-white/30'
-                  : 'bg-deadlock-dark text-deadlock-muted hover:text-white border border-deadlock-border hover:border-gray-400'
+                  ? 'bg-deadlock-steam text-black shadow-md shadow-deadlock-steam/10 ring-2 ring-deadlock-steam/30'
+                  : 'bg-deadlock-dark text-deadlock-muted hover:text-deadlock-steam border border-deadlock-border hover:border-deadlock-brass'
               }`}
             >
               All Heroes ({matches.length})
@@ -167,12 +369,16 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setHeroFilter(isSelected ? 'all' : id)}
+                  onClick={() => {
+                    const next = isSelected ? 'all' : id;
+                    setHeroFilter(next);
+                    onHeroFilterChange?.(next === 'all' ? null : next);
+                  }}
                   title={`${hero?.name || `Hero #${id}`} (${matchesCount} match${matchesCount > 1 ? 'es' : ''})`}
                   className={`relative group rounded-lg p-1 border transition-all duration-150 flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-deadlock-dark border-white ring-2 ring-white/40 scale-105 shadow-md'
-                      : 'bg-deadlock-dark/60 border-deadlock-border/70 hover:border-gray-400 hover:bg-deadlock-dark'
+                      ? 'bg-deadlock-dark border-deadlock-steam ring-2 ring-deadlock-steam/40 scale-105 shadow-md'
+                      : 'bg-deadlock-dark/60 border-deadlock-border/70 hover:border-deadlock-brass hover:bg-deadlock-card/40'
                   }`}
                 >
                   <div className="w-7 h-7 rounded-md overflow-hidden bg-deadlock-panel">
@@ -184,7 +390,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                   </div>
                   <span
                     className={`text-xs font-medium pr-1 ${
-                      isSelected ? 'text-white font-bold' : 'text-gray-300'
+                      isSelected ? 'text-deadlock-steam font-bold' : 'text-gray-300'
                     }`}
                   >
                     {hero?.name}
@@ -195,6 +401,27 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 </button>
               );
             })}
+
+            {/* Any Hero Selector (allows selecting Celeste or any other hero) */}
+            <div className="flex items-center gap-1.5 ml-auto">
+              <span className="text-[11px] text-deadlock-muted font-medium">Hero:</span>
+              <select
+                value={heroFilter === 'all' ? '' : heroFilter}
+                onChange={(e) => {
+                  const val = e.target.value === '' ? 'all' : Number(e.target.value);
+                  setHeroFilter(val);
+                  onHeroFilterChange?.(val === 'all' ? null : val);
+                }}
+                className="bg-deadlock-card border border-deadlock-border rounded-lg px-2.5 py-1.5 text-xs text-deadlock-steam focus:outline-none focus:border-deadlock-accent transition-colors cursor-pointer"
+              >
+                <option value="">Choose any hero...</option>
+                {HEROES.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} {h.id === 81 ? '★ (Celeste)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
@@ -233,27 +460,58 @@ export const HistoryList: React.FC<HistoryListProps> = ({
 
       {/* Match Cards List */}
       {matches.length === 0 ? (
-        <div className="bg-deadlock-panel border border-deadlock-border rounded-xl p-12 flex flex-col items-center justify-center gap-3 text-center">
-          <Swords className="w-10 h-10 text-deadlock-muted/50" />
-          <h3 className="text-sm font-semibold text-gray-200">No matches recorded yet</h3>
+        <div className="steam-glass steam-panel rounded-xl p-12 flex flex-col items-center justify-center gap-3 text-center border border-deadlock-border/80">
+          <div className="relative">
+            <Swords className="w-12 h-12 text-deadlock-accent/60" />
+            <div className="absolute -top-3 -left-3 pointer-events-none opacity-20">
+              <img src={artDecoBadge} alt="" aria-hidden="true" className="w-16 h-16 animate-[spin_20s_linear_infinite]" />
+            </div>
+          </div>
+          <h3 className="text-sm font-bold tracking-wide text-deadlock-steam uppercase">No matches recorded in the occult archives</h3>
           <p className="text-xs text-deadlock-muted max-w-sm">
             Record a 6v6 draft in the &quot;Log Match&quot; tab to build your personal analytics.
           </p>
         </div>
       ) : filteredMatches.length === 0 ? (
-        <div className="bg-deadlock-panel border border-deadlock-border rounded-xl p-10 flex flex-col items-center justify-center gap-2 text-center text-deadlock-muted text-xs">
+        <div className="steam-glass steam-card rounded-xl p-10 flex flex-col items-center justify-center gap-2 text-center text-deadlock-muted text-xs border border-deadlock-border/80">
           <span>No matches match the selected filters.</span>
           <button
             type="button"
             onClick={resetFilters}
-            className="text-white underline hover:no-underline font-medium"
+            className="text-deadlock-accent underline hover:no-underline font-bold"
           >
             Clear all filters
           </button>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {/* Highlight Streak Banner */}
+          {highlightedMatchIds && highlightedMatchIds.length > 0 && (
+            <div
+              className={`p-3 rounded-xl border flex items-center justify-between text-xs font-semibold animate-fadeIn ${
+                highlightedStreakType === 'win'
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.15)]'
+                  : 'bg-red-500/10 border-red-500/40 text-red-300 shadow-[0_0_20px_rgba(239,68,68,0.15)]'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-400" />
+                <span>
+                  Highlighting {highlightedStreakType === 'win' ? 'Best Win Streak' : 'Worst Lose Streak'} ({highlightedMatchIds.length} matches)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onClearHighlight?.()}
+                className="px-2.5 py-1 rounded bg-black/40 hover:bg-black/60 text-deadlock-steam border border-deadlock-border/60 hover:border-deadlock-steam transition-all"
+              >
+                Clear Highlight ✕
+              </button>
+            </div>
+          )}
+
           {filteredMatches.map((m) => {
+            const isStreakMatch = Boolean(highlightedMatchIds?.includes(m.id));
             const enemySide: Side = m.side === 'hidden_king' ? 'archmother' : 'hidden_king';
             const isExpanded = expandedMatchId === m.id;
             const myHero = getHeroById(m.myHeroId);
@@ -272,27 +530,34 @@ export const HistoryList: React.FC<HistoryListProps> = ({
             return (
               <div
                 key={m.id}
-                className="bg-deadlock-panel border border-deadlock-border hover:border-gray-500 rounded-xl transition-all overflow-hidden flex flex-col"
+                id={`match-${m.id}`}
+                className={`steam-glass rounded-xl transition-all overflow-hidden flex flex-col relative group border ${
+                  isStreakMatch
+                    ? highlightedStreakType === 'win'
+                      ? 'border-amber-400 ring-2 ring-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.3)] bg-gradient-to-r from-amber-950/25 to-transparent'
+                      : 'border-red-500 ring-2 ring-red-500/60 shadow-[0_0_24px_rgba(239,68,68,0.3)] bg-gradient-to-r from-red-950/25 to-transparent'
+                    : 'border-deadlock-border/70 hover:border-deadlock-brass/70 hover:shadow-[0_4px_24px_rgba(184,115,51,0.25)]'
+                }`}
               >
                 {/* Main Card Row */}
                 <div className="p-3.5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-                  {/* Left: Result Badge + Date + Played Hero Summary */}
-                  <div className="flex items-center gap-3 min-w-[220px]">
+                  {/* Left: Result Talisman Seal + Date + Played Hero Summary */}
+                  <div className="flex items-center gap-3.5 min-w-[230px]">
                     <div
-                      className={`flex items-center justify-center w-10 h-10 rounded-lg shadow-md shrink-0 ${
+                      className={`flex items-center justify-center w-11 h-11 rounded-full shadow-lg shrink-0 border-2 transition-transform group-hover:scale-105 ${
                         m.result === 'win'
-                          ? 'bg-deadlock-win/20 border border-deadlock-win/60 text-deadlock-win'
+                          ? 'bg-gradient-to-b from-[#78a590] via-[#5f8f7a] to-[#2d4d3e] border-[#a2cfba] text-[#110f0c] shadow-[0_0_12px_rgba(95,143,122,0.4)]'
                           : m.result === 'loss'
-                          ? 'bg-deadlock-loss/20 border border-deadlock-loss/60 text-deadlock-loss'
-                          : 'bg-amber-500/20 border border-amber-500/60 text-amber-400'
+                          ? 'bg-gradient-to-b from-[#bd5654] via-[#a94442] to-[#5a2120] border-[#e07d7b] text-white shadow-[0_0_12px_rgba(169,68,66,0.4)]'
+                          : 'bg-gradient-to-b from-[#d4a373] via-[#b87333] to-[#5a3818] border-[#e8c06a] text-black shadow-[0_0_12px_rgba(196,149,106,0.3)]'
                       }`}
                     >
                       {m.result === 'win' ? (
-                        <Trophy className="w-5 h-5" />
+                        <Trophy className="w-5 h-5 drop-shadow" />
                       ) : m.result === 'loss' ? (
-                        <Skull className="w-5 h-5" />
+                        <Skull className="w-5 h-5 drop-shadow" />
                       ) : (
-                        <Ban className="w-5 h-5" />
+                        <Ban className="w-5 h-5 drop-shadow" />
                       )}
                     </div>
 
@@ -309,6 +574,17 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                         >
                           {RESULT_LABELS[m.result] || m.result}
                         </span>
+                        {isStreakMatch && (
+                          <span
+                            className={`text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                              highlightedStreakType === 'win'
+                                ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
+                                : 'bg-red-500/20 text-red-300 border-red-500/50'
+                            }`}
+                          >
+                            ★ Streak
+                          </span>
+                        )}
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                             m.side === 'hidden_king'
@@ -320,13 +596,13 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[11px] text-deadlock-muted mt-0.5 flex-wrap">
+                      <div className="flex items-center gap-2 text-[11px] text-gray-200 mt-0.5 flex-wrap">
                         <span className="flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
+                          <Calendar className="w-3 h-3 text-deadlock-accent" />
                           {dateStr} at {timeStr}
                         </span>
                         {m.durationSeconds !== undefined && m.durationSeconds > 0 && (
-                          <span className="flex items-center gap-1 font-mono text-gray-400 bg-deadlock-dark px-1.5 py-0.2 rounded border border-deadlock-border/60">
+                          <span className="flex items-center gap-1 font-mono text-gray-200 bg-deadlock-dark px-1.5 py-0.2 rounded border border-deadlock-border/60">
                             <Clock className="w-3 h-3 text-deadlock-accent" />
                             {Math.floor(m.durationSeconds / 60)}m {m.durationSeconds % 60}s
                           </span>
@@ -334,7 +610,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                       </div>
 
                       <span className="text-xs font-semibold text-gray-200 mt-0.5">
-                        Played: <strong className="text-white">{myHero?.name || 'Unknown'}</strong>
+                        Played: <strong className="text-deadlock-steam">{myHero?.name || 'Unknown'}</strong>
                       </span>
 
                       {/* Lane Badge (if tracked) */}
@@ -415,7 +691,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleExpand(m.id)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-deadlock-muted hover:text-white hover:bg-deadlock-border/40 transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-deadlock-muted hover:text-deadlock-steam hover:bg-deadlock-border/40 transition-colors"
                       title={isExpanded ? 'Collapse details' : 'View match notes and composition'}
                     >
                       <span>{isExpanded ? 'Less' : 'Details'}</span>
@@ -430,7 +706,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditMatch(m)}
-                      className="p-2 text-deadlock-muted hover:text-deadlock-hidden-king hover:bg-deadlock-hidden-king/10 rounded-lg transition-colors"
+                      className="p-2 text-deadlock-muted hover:text-deadlock-accent hover:bg-deadlock-accent/10 rounded-lg transition-colors"
                       title="Edit Match"
                     >
                       <Pencil className="w-4 h-4" />
@@ -444,7 +720,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                           onDeleteMatch(m.id);
                         }
                       }}
-                      className="p-2 text-deadlock-muted hover:text-red-400 hover:bg-red-950/30 rounded-lg transition-colors"
+                      className="p-2 text-deadlock-muted hover:text-deadlock-loss hover:bg-deadlock-loss/10 rounded-lg transition-colors"
                       title="Delete Match"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -454,7 +730,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
 
                 {/* Expanded Details Drawer */}
                 {isExpanded && (
-                  <div className="bg-deadlock-dark/80 border-t border-deadlock-border/60 p-4 flex flex-col gap-3 text-xs">
+                  <div className="bg-deadlock-card/80 border-t border-deadlock-border/60 p-4 flex flex-col gap-3 text-xs">
                     {/* Notes */}
                     {m.notes ? (
                       <div className="flex flex-col gap-1">
@@ -496,7 +772,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                             <div className="flex items-center gap-1.5">
                               <span className="text-deadlock-muted">Partner:</span>
                               <HeroAvatar heroId={m.laneAllyId} size="xs" />
-                              <span className="font-semibold text-white">{getHeroById(m.laneAllyId)?.name}</span>
+                              <span className="font-semibold text-deadlock-steam">{getHeroById(m.laneAllyId)?.name}</span>
                             </div>
                           )}
 
@@ -507,7 +783,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                                 {m.laneOpponents.map((oppId) => (
                                   <div key={oppId} className="flex items-center gap-1">
                                     <HeroAvatar heroId={oppId} size="xs" />
-                                    <span className="font-semibold text-white">{getHeroById(oppId)?.name}</span>
+                                    <span className="font-semibold text-deadlock-steam">{getHeroById(oppId)?.name}</span>
                                   </div>
                                 ))}
                               </div>
@@ -525,7 +801,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                           Your Team: {SIDE_LABELS[m.side]}
                         </span>
                         <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2 text-white font-medium">
+                          <div className="flex items-center gap-2 text-deadlock-steam font-medium">
                             <span className="text-deadlock-hidden-king font-bold">★ (You)</span>
                             <span>{myHero?.name}</span>
                             <span className="text-deadlock-muted capitalize">({myHero?.heroType})</span>

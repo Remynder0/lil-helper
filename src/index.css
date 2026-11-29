@@ -1,10 +1,11 @@
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --color-deadlock-dark: #0e1117;
-  --color-deadlock-panel: #161b22;
-  --color-deadlock-border: #30363d;
-  --color-deadlock-muted: #8b949e;
+  --color-deadlock-dark: #110f0c;
+  --color-deadlock-panel: #1c1814;
+  --color-deadlock-border: #4d4233;
+  --color-deadlock-muted: #d5ccbe;
   
   --color-deadlock-hidden-king: #f59e0b;
   --color-deadlock-hidden-king-light: #fbbf24;
@@ -14,21 +15,51 @@
   --color-deadlock-archmother-light: #7dd3fc;
   --color-deadlock-archmother-dark: #0369a1;
 
-  --color-deadlock-win: #22c55e;
-  --color-deadlock-loss: #ef4444;
+  --color-deadlock-win: #5f8f7a;
+  --color-deadlock-loss: #a94442;
+  
+  --color-deadlock-accent: #e5be90;
+  --color-deadlock-brass: #b87333;
+  --color-deadlock-rivet: #5a4e3c;
+  --color-deadlock-steam: #f7f3ea;
+  --color-deadlock-card: #211d17;
+  --color-deadlock-arcane: #6b4c8a;
+  --color-deadlock-ritual: #8b3a3a;
+  --color-deadlock-rune: #4a6741;
+
+  --color-deadlock-subtext: #e2dacd;
+  --color-deadlock-dim: #b8ad9c;
+
+  --font-display: 'Cinzel', serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 
 :root {
   color-scheme: dark;
 }
 
+html {
+  /* Échelle fluide : 100% à 900px, ~115% en 1080p, ~125% en 2K (2560px) */
+  font-size: clamp(100%, 0.865rem + 0.24vw, 130%);
+}
+
+html,
+body {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #0d1117;
-  color: #e6edf3;
+  background-color: #110f0c;
+  color: #f7f3ea;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   user-select: none;
+}
+
+h1, h2 {
+  font-family: 'Cinzel', serif;
+  letter-spacing: 0.05em;
 }
 
 /* Custom scrollbars */
@@ -38,14 +69,264 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #161b22;
+  background: #1c1814;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #30363d;
+  background: #3d3428;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #484f58;
+  background: #5a4e3c;
+}
+
+/* Utilities */
+.steam-panel:not(.fixed):not(.\!fixed):not(.absolute) {
+  position: relative;
+}
+
+.steam-panel::before,
+.steam-panel::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e8c06a 0%, #b87333 45%, #3d3428 100%);
+  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.3), 0 1px 3px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.steam-panel::before {
+  left: 8px;
+}
+
+.steam-panel::after {
+  right: 8px;
+}
+
+.steam-panel-bottom {
+  position: relative;
+}
+
+.steam-panel-bottom::before,
+.steam-panel-bottom::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e8c06a 0%, #b87333 45%, #3d3428 100%);
+  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.3), 0 1px 3px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.steam-panel-bottom::before {
+  left: 8px;
+}
+
+.steam-panel-bottom::after {
+  right: 8px;
+}
+
+/* Liquid Glass: Fluid, refractive, optical lens glassmorphism */
+.steam-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(32, 24, 16, 0.78) 0%,
+    rgba(18, 14, 10, 0.65) 45%,
+    rgba(38, 28, 18, 0.73) 100%
+  );
+  -webkit-backdrop-filter: blur(12px) saturate(200%) brightness(1.08);
+  backdrop-filter: blur(12px) saturate(200%) brightness(1.08);
+  border: 1px solid rgba(232, 192, 106, 0.42);
+  box-shadow: 
+    inset 0 1.5px 1px rgba(255, 238, 198, 0.45),
+    inset 0 0 20px rgba(232, 192, 106, 0.08),
+    inset 0 -1.5px 1px rgba(0, 0, 0, 0.55),
+    0 16px 42px rgba(0, 0, 0, 0.75),
+    0 0 30px rgba(232, 192, 106, 0.12);
+}
+
+.steam-glass-subtle {
+  background: linear-gradient(
+    145deg,
+    rgba(26, 20, 14, 0.72) 0%,
+    rgba(14, 11, 8, 0.58) 50%,
+    rgba(30, 22, 15, 0.66) 100%
+  );
+  -webkit-backdrop-filter: blur(8px) saturate(185%);
+  backdrop-filter: blur(8px) saturate(185%);
+  border: 1px solid rgba(212, 163, 115, 0.32);
+  box-shadow: 
+    inset 0 1px 0 rgba(232, 192, 106, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+/* Liquid Glass Modal Window (as featured in Dribbble Liquid Glass UI) */
+.liquid-glass-modal {
+  background: linear-gradient(
+    150deg,
+    rgba(45, 34, 23, 0.52) 0%,
+    rgba(18, 14, 10, 0.28) 45%,
+    rgba(54, 40, 27, 0.40) 100%
+  );
+  -webkit-backdrop-filter: blur(14px) saturate(210%) brightness(1.10);
+  backdrop-filter: blur(14px) saturate(210%) brightness(1.10);
+  border: 1.5px solid rgba(232, 192, 106, 0.48);
+  box-shadow: 
+    inset 0 2px 1.5px rgba(255, 245, 215, 0.55),
+    inset 0 0 30px rgba(232, 192, 106, 0.14),
+    inset 0 -2px 1.5px rgba(0, 0, 0, 0.7),
+    0 24px 64px rgba(0, 0, 0, 0.8),
+    0 0 45px rgba(232, 192, 106, 0.2);
+}
+
+/* Engraved Brass Plaque */
+.brass-plate {
+  background: linear-gradient(180deg, #2d251c 0%, #1e1913 100%);
+  border: 1px solid #b87333;
+  box-shadow: 
+    inset 0 1px 1px rgba(232, 192, 106, 0.2),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.6),
+    0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* Tactile 3D Beveled Brass Button */
+.btn-steampunk-primary {
+  background: linear-gradient(180deg, #d4a373 0%, #b87333 50%, #7c4416 100%);
+  color: #110f0c;
+  font-weight: 700;
+  border: 1px solid #e8c06a;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 2px 6px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: all 0.15s ease-out;
+}
+
+.btn-steampunk-primary:hover {
+  background: linear-gradient(180deg, #e8c06a 0%, #c4956a 50%, #8c4c1a 100%);
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 0 14px rgba(196, 149, 106, 0.5);
+  transform: translateY(-1px);
+}
+
+.btn-steampunk-primary:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* Victorian Gauge Dial */
+.manometer-dial {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #25201a 0%, #15120f 80%, #0d0b09 100%);
+  border: 2px solid #b87333;
+  box-shadow: 
+    inset 0 2px 6px rgba(0, 0, 0, 0.9),
+    inset 0 -1px 2px rgba(196, 149, 106, 0.3),
+    0 0 12px rgba(0, 0, 0, 0.8);
+}
+
+.steam-card {
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  background: linear-gradient(
+    145deg,
+    rgba(32, 24, 16, 0.75) 0%,
+    rgba(18, 14, 10, 0.62) 45%,
+    rgba(38, 28, 18, 0.70) 100%
+  );
+  box-shadow: 
+    inset 0 1px 0 rgba(196, 149, 106, 0.12), 
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4), 
+    0 4px 16px rgba(0, 0, 0, 0.6);
+  border: 1px solid #4d4233;
+}
+
+.steam-pipe {
+  height: 3px;
+  background: linear-gradient(90deg, #3d3428, #5a4e3c, #3d3428);
+  border-top: 1px solid rgba(196, 149, 106, 0.5);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.8);
+}
+
+.arcane-glow {
+  box-shadow: 0 0 20px rgba(107, 76, 138, 0.25), inset 0 0 25px rgba(107, 76, 138, 0.08);
+}
+
+.occult-panel {
+  position: relative;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  background: linear-gradient(
+    180deg,
+    rgba(24, 17, 36, 0.96) 0%,
+    rgba(18, 13, 28, 0.96) 45%,
+    rgba(22, 14, 34, 0.96) 100%
+  ) !important;
+  border: 1px solid rgba(107, 76, 138, 0.45) !important;
+  box-shadow: 0 0 30px rgba(107, 76, 138, 0.22), inset 0 1px 0 rgba(168, 85, 247, 0.2) !important;
+}
+
+.occult-panel::before,
+.occult-panel::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d8b4fe 0%, #9a6abf 45%, #4a2868 100%);
+  box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.4), 0 0 8px rgba(168, 85, 247, 0.6);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.occult-panel::before {
+  left: 8px;
+}
+
+.occult-panel::after {
+  right: 8px;
+}
+
+.ritual-border {
+  border: 1px solid;
+  border-image: linear-gradient(45deg, var(--color-deadlock-arcane), var(--color-deadlock-ritual), var(--color-deadlock-arcane)) 1;
+  animation: ritualBorderPulse 4s ease infinite;
+}
+
+@keyframes ritualBorderPulse {
+  0% { border-image-source: linear-gradient(45deg, var(--color-deadlock-arcane), var(--color-deadlock-ritual), var(--color-deadlock-arcane)); }
+  50% { border-image-source: linear-gradient(45deg, var(--color-deadlock-ritual), var(--color-deadlock-arcane), var(--color-deadlock-ritual)); }
+  100% { border-image-source: linear-gradient(45deg, var(--color-deadlock-arcane), var(--color-deadlock-ritual), var(--color-deadlock-arcane)); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes arcaneFlicker {
+  0%, 100% { opacity: 1; }
+  25% { opacity: 0.8; }
+  50% { opacity: 1; }
+  75% { opacity: 0.9; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 300ms ease-in forwards;
+}
+
+.animate-arcaneFlicker {
+  animation: arcaneFlicker 3s ease-in-out infinite;
 }

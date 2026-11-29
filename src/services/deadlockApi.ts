@@ -40,6 +40,17 @@ export interface RawMatchPlayerTimelineStat {
   gold_boss?: number;
 }
 
+export interface RawPlayerMatchRankData {
+  initial_display_rank?: number;
+  initial_flat_progress?: number;
+  final_flat_progress?: number;
+  desired_progress_change?: number;
+  initial_calibration_games?: number;
+  initial_demotion_protection_games?: number;
+  consumed_demotion_protection?: boolean;
+  initial_win_streak?: number;
+}
+
 export interface RawMatchPlayerMetadata {
   account_id: number;
   hero_id: number;
@@ -51,6 +62,7 @@ export interface RawMatchPlayerMetadata {
   player_match_outcome?: number;
   abandon_match_time_s?: number;
   stats?: RawMatchPlayerTimelineStat[];
+  player_rank_data?: RawPlayerMatchRankData;
 }
 
 export interface RawMatchObjective {
@@ -140,22 +152,148 @@ export async function fetchPlayerRankedMatches(
   return rawMatches.filter((m) => m.match_mode === 4);
 }
 
+function getApiHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    Pragma: 'no-cache',
+  };
+  try {
+    const customKey =
+      localStorage.getItem('deadlock_api_key') ||
+      (import.meta as any).env?.VITE_DEADLOCK_API_KEY;
+    if (customKey && typeof customKey === 'string' && customKey.trim()) {
+      headers['X-API-KEY'] = customKey.trim();
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return headers;
+}
+
+export type FetchMetadataResult =
+  | { success: true; data: RawMatchMetadata }
+  | {
+      success: false;
+      error: 'steam_unavailable' | 'rate_limited' | 'not_found' | 'server_error' | 'network_error';
+      status?: number;
+      message?: string;
+      retryAfterSeconds?: number;
+    };
+
+export type FetchSingleMatchResult =
+  | { success: true; match: Match }
+  | {
+      success: false;
+      error:
+        | 'steam_unavailable'
+        | 'rate_limited'
+        | 'not_found'
+        | 'not_ranked'
+        | 'not_in_match'
+        | 'server_error'
+        | 'network_error';
+      status?: number;
+      message?: string;
+      retryAfterSeconds?: number;
+    };
+
+/**
+ * Fetches detailed metadata with full status diagnostic and retry on transient Steam 503 errors.
+ */
+export async function fetchMatchMetadataWithStatus(
+  matchId: number,
+  retryCount = 1
+): Promise<FetchMetadataResult> {
+  const url = `${BASE_API_URL}/matches/${matchId}/metadata`;
+  const headers = getApiHeaders();
+
+  for (let attempt = 0; attempt <= retryCount; attempt++) {
+    try {
+      const res = await fetch(url, { headers });
+
+      if (res.ok) {
+        const data = (await res.json()) as RawMatchMetadata;
+        return { success: true, data };
+      }
+
+      if (res.status === 503) {
+        // Steam service temporarily unavailable or overwhelmed
+        if (attempt < retryCount) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        return {
+          success: false,
+          error: 'steam_unavailable',
+          status: 503,
+          message: 'Failed to fetch data from Steam (service unavailable). Steam coordinator may be busy or down.',
+        };
+      }
+
+      if (res.status === 429) {
+        const body = await res.json().catch(() => null);
+        const retryAfter = body?.error?.next_request_in || 60;
+        return {
+          success: false,
+          error: 'rate_limited',
+          status: 429,
+          retryAfterSeconds: retryAfter,
+          message: body?.error?.quota
+            ? `Steam query quota reached (${body.error.quota.limit} requests/hour per IP). Next request allowed in ${retryAfter}s.`
+            : 'Rate limit exceeded. Please wait before retrying.',
+        };
+      }
+
+      if (res.status === 404) {
+        return {
+          success: false,
+          error: 'not_found',
+          status: 404,
+          message: `Match #${matchId} was not found on Steam or Deadlock API.`,
+        };
+      }
+
+      if (res.status >= 500) {
+        return {
+          success: false,
+          error: 'server_error',
+          status: res.status,
+          message: `Deadlock API server error (HTTP ${res.status}).`,
+        };
+      }
+
+      return {
+        success: false,
+        error: 'server_error',
+        status: res.status,
+        message: `HTTP error ${res.status}`,
+      };
+    } catch (err) {
+      if (attempt < retryCount) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      return {
+        success: false,
+        error: 'network_error',
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  return {
+    success: false,
+    error: 'server_error',
+    message: 'Unknown error occurred while fetching match metadata.',
+  };
+}
+
 /**
  * Fetches detailed metadata for a specific match (complete 12 player compositions, lanes, duration).
  */
 export async function fetchMatchMetadata(matchId: number): Promise<RawMatchMetadata | null> {
-  try {
-    const url = `${BASE_API_URL}/matches/${matchId}/metadata`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      console.warn(`Could not fetch metadata for match ${matchId}: HTTP ${res.status}`);
-      return null;
-    }
-    return (await res.json()) as RawMatchMetadata;
-  } catch (err) {
-    console.warn(`Failed to fetch metadata for match ${matchId}:`, err);
-    return null;
-  }
+  const res = await fetchMatchMetadataWithStatus(matchId);
+  return res.success ? res.data : null;
 }
 
 /**
@@ -316,6 +454,12 @@ export function convertToAppMatch(
   let laneAllyId: number | undefined;
   let laneOpponents: number[] | undefined;
   let laneOutcome: LaneOutcome | undefined;
+  let rankedBadge: number | null = null;
+  let rankedRank: number | null = null;
+  let rankedSubrank: number | null = null;
+  let rankedDelta: number | null = null;
+  let rankedProgress: number | null = null;
+  let rankedInitialProgress: number | null = null;
 
   if (metadata?.match_info?.players) {
     const players = metadata.match_info.players;
@@ -351,6 +495,28 @@ export function convertToAppMatch(
         myTeam
       );
     }
+
+    // Extract ranked points and badge progression
+    const rankData = myPlayerMeta?.player_rank_data;
+    if (rankData) {
+      rankedBadge = rankData.initial_display_rank ?? historyEntry.ranked_display_badge ?? null;
+      if (rankedBadge) {
+        rankedRank = Math.floor(rankedBadge / 10);
+        rankedSubrank = rankedBadge % 10;
+      }
+      rankedDelta = rankData.desired_progress_change ?? historyEntry.ranked_delta ?? null;
+      rankedProgress = rankData.final_flat_progress ?? null;
+      rankedInitialProgress = rankData.initial_flat_progress ?? null;
+    }
+  }
+
+  if (rankedBadge === null && historyEntry.ranked_display_badge) {
+    rankedBadge = historyEntry.ranked_display_badge;
+    rankedRank = Math.floor(rankedBadge / 10);
+    rankedSubrank = rankedBadge % 10;
+  }
+  if (rankedDelta === null && historyEntry.ranked_delta !== undefined && historyEntry.ranked_delta !== null) {
+    rankedDelta = historyEntry.ranked_delta;
   }
 
   // Ensure minimum array length
@@ -375,6 +541,12 @@ export function convertToAppMatch(
     laneAllyId,
     laneOpponents,
     laneOutcome,
+    rankedBadge,
+    rankedRank,
+    rankedSubrank,
+    rankedDelta,
+    rankedProgress,
+    rankedInitialProgress,
     notes: `Ranked Match #${historyEntry.match_id} (Auto-imported from Deadlock API)`,
   };
 }
@@ -425,6 +597,76 @@ export async function syncRankedMatchesForAccount(
 }
 
 /**
+ * Re-traverses all existing matches that have a matchId but are missing ranked points/progress data.
+ * Fetches match metadata from the Deadlock API in polite batches of 4 and populates:
+ * - rankedDelta (points won/lost, e.g. +300, -300)
+ * - rankedBadge, rankedRank, rankedSubrank
+ * - rankedProgress, rankedInitialProgress
+ */
+export async function backfillRankedDataForMatches(
+  matches: Match[],
+  targetAccountId?: number,
+  onProgress?: (processed: number, total: number) => void
+): Promise<{ updatedMatches: Match[]; updatedCount: number }> {
+  const matchesToUpdate = matches.filter(
+    (m) => m.matchId && (m.rankedDelta === undefined || m.rankedDelta === null)
+  );
+
+  if (matchesToUpdate.length === 0) {
+    return { updatedMatches: matches, updatedCount: 0 };
+  }
+
+  const updatedMap = new Map<string, Match>();
+  const chunkSize = 4;
+  let processedCount = 0;
+
+  for (let i = 0; i < matchesToUpdate.length; i += chunkSize) {
+    const chunk = matchesToUpdate.slice(i, i + chunkSize);
+    await Promise.all(
+      chunk.map(async (m) => {
+        try {
+          const metadata = await fetchMatchMetadata(m.matchId!);
+          if (!metadata?.match_info?.players) return;
+
+          const players = metadata.match_info.players;
+          const myPlayerMeta = players.find(
+            (p) => (targetAccountId && p.account_id === targetAccountId) || p.hero_id === m.myHeroId
+          );
+
+          const rankData = myPlayerMeta?.player_rank_data;
+          if (rankData) {
+            const badge = rankData.initial_display_rank ?? null;
+            const rank = badge ? Math.floor(badge / 10) : null;
+            const subrank = badge ? badge % 10 : null;
+
+            const updated: Match = {
+              ...m,
+              rankedBadge: badge,
+              rankedRank: rank,
+              rankedSubrank: subrank,
+              rankedDelta: rankData.desired_progress_change ?? null,
+              rankedProgress: rankData.final_flat_progress ?? null,
+              rankedInitialProgress: rankData.initial_flat_progress ?? null,
+            };
+            updatedMap.set(m.id, updated);
+          }
+        } catch (err) {
+          console.warn(`Failed to backfill ranked data for match #${m.matchId}:`, err);
+        }
+      })
+    );
+
+    processedCount += chunk.length;
+    if (onProgress) {
+      onProgress(processedCount, matchesToUpdate.length);
+    }
+  }
+
+  const updatedMatches = matches.map((m) => updatedMap.get(m.id) || m);
+  return { updatedMatches, updatedCount: updatedMap.size };
+}
+
+/**
  * Directly converts raw match metadata into our Match entity for a specific player.
  * Useful when a match was omitted by Valve from player match-history.
  */
@@ -468,14 +710,236 @@ export function convertMetadataDirectlyToAppMatch(
 }
 
 /**
- * Fetches match metadata directly by Match ID and converts it for a given account.
+ * Fetches match metadata directly by Match ID with precise error diagnostics
+ * (differentiating between steam_unavailable, rate_limited, not_found, not_ranked, not_in_match).
+ */
+export async function fetchSingleMatchResultById(
+  matchId: number,
+  targetAccountId: number
+): Promise<FetchSingleMatchResult> {
+  const metaRes = await fetchMatchMetadataWithStatus(matchId);
+  if (!metaRes.success) {
+    return metaRes;
+  }
+
+  const metadata = metaRes.data;
+  const matchInfo = metadata.match_info;
+  if (!matchInfo || !matchInfo.players) {
+    return {
+      success: false,
+      error: 'server_error',
+      message: 'Invalid match metadata received from Deadlock API.',
+    };
+  }
+
+  if (matchInfo.match_mode !== 4) {
+    return {
+      success: false,
+      error: 'not_ranked',
+      message: `Match #${matchId} exists, but it is not a Ranked match (mode: ${matchInfo.match_mode}). Only ranked matches are imported.`,
+    };
+  }
+
+  const myPlayerMeta = matchInfo.players.find((p) => p.account_id === targetAccountId);
+  if (!myPlayerMeta) {
+    return {
+      success: false,
+      error: 'not_in_match',
+      message: `Match #${matchId} exists, but your connected Steam account was not a participant in this match.`,
+    };
+  }
+
+  const match = convertMetadataDirectlyToAppMatch(metadata, targetAccountId);
+  if (!match) {
+    return {
+      success: false,
+      error: 'server_error',
+      message: 'Failed to convert match metadata into internal match format.',
+    };
+  }
+
+  return { success: true, match };
+}
+
+/**
+ * Convenience wrapper returning Match or null.
  */
 export async function fetchSingleMatchById(
   matchId: number,
   targetAccountId: number
 ): Promise<Match | null> {
-  const metadata = await fetchMatchMetadata(matchId);
-  if (!metadata) return null;
-  return convertMetadataDirectlyToAppMatch(metadata, targetAccountId);
+  const res = await fetchSingleMatchResultById(matchId, targetAccountId);
+  return res.success ? res.match : null;
 }
+
+export interface RawPlayerRankResponse {
+  badge: number;
+  rank: number;
+  subrank: number;
+  last_match?: {
+    match_id: number;
+    start_time?: number;
+    player_rank_initial_display_rank?: number;
+    player_rank_initial_flat_progress?: number;
+    player_rank_final_flat_progress?: number;
+    player_rank_desired_progress_change?: number;
+    player_rank_initial_calibration_games?: number;
+    player_rank_initial_demotion_protection_games?: number;
+    player_rank_consumed_demotion_protection?: boolean;
+    player_rank_initial_win_streak?: number;
+  };
+}
+
+export interface RawBadgeDistributionEntry {
+  badge_level: number;
+  total_matches: number;
+  unique_players: number;
+}
+
+export interface PlayerRankStanding {
+  badge: number;
+  rank: number;
+  subrank: number;
+  tierName: string;
+  subrankRoman: string;
+  badgeImageUrl: string;
+  progress: number;
+  progressMax: number;
+  progressChange: number;
+  demotionProtectionGames: number;
+  maxDemotionProtectionGames: number;
+  calibrationGamesRemaining: number;
+  percentile: number;
+  topPercentileFormatted: string;
+  betterThanFormatted: string;
+  totalRankedPlayers: number;
+  playersAbove: number;
+}
+
+export const DEADLOCK_RANK_NAMES: Record<number, string> = {
+  0: 'Obscurus',
+  1: 'Initiate',
+  2: 'Seeker',
+  3: 'Acolyte',
+  4: 'Sentinel',
+  5: 'Mystic',
+  6: 'Ritualist',
+  7: 'Emissary',
+  8: 'Oracle',
+  9: 'Phantom',
+  10: 'Ascendant',
+  11: 'Eternus',
+};
+
+const ROMAN_NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+
+let cachedBadgeDistribution: { timestamp: number; data: RawBadgeDistributionEntry[] } | null = null;
+
+export async function fetchBadgeDistribution(): Promise<RawBadgeDistributionEntry[]> {
+  const now = Date.now();
+  if (cachedBadgeDistribution && now - cachedBadgeDistribution.timestamp < 15 * 60 * 1000) {
+    return cachedBadgeDistribution.data;
+  }
+  try {
+    const res = await fetch(`${BASE_API_URL}/analytics/badge-distribution`);
+    if (!res.ok) {
+      if (cachedBadgeDistribution) return cachedBadgeDistribution.data;
+      return [];
+    }
+    const data: RawBadgeDistributionEntry[] = await res.json();
+    cachedBadgeDistribution = { timestamp: now, data };
+    return data;
+  } catch (err) {
+    console.warn('Failed to fetch badge distribution:', err);
+    return cachedBadgeDistribution?.data || [];
+  }
+}
+
+export async function fetchPlayerRank(accountId: number): Promise<RawPlayerRankResponse | null> {
+  try {
+    const res = await fetch(`${BASE_API_URL}/players/${accountId}/rank`);
+    if (!res.ok) {
+      return null;
+    }
+    const data: RawPlayerRankResponse = await res.json();
+    return data;
+  } catch (err) {
+    console.warn('Failed to fetch player rank:', err);
+    return null;
+  }
+}
+
+export async function fetchPlayerRankStanding(accountId: number): Promise<PlayerRankStanding | null> {
+  const [rankData, badgeDist] = await Promise.all([
+    fetchPlayerRank(accountId),
+    fetchBadgeDistribution(),
+  ]);
+
+  if (!rankData || rankData.rank === undefined) {
+    return null;
+  }
+
+  const rank = rankData.rank;
+  const subrank = rankData.subrank || 0;
+  const badge = rankData.badge || rank * 10 + subrank;
+  const tierName = DEADLOCK_RANK_NAMES[rank] || `Rank ${rank}`;
+  const subrankRoman = ROMAN_NUMERALS[subrank] || (subrank > 0 ? String(subrank) : '');
+  const badgeImageUrl = `https://api.deadlock-api.com/v1/assets/ranks/${rank}/${subrank}/image`;
+
+  const lastMatch = rankData.last_match;
+  const progress =
+    lastMatch?.player_rank_final_flat_progress ??
+    lastMatch?.player_rank_initial_flat_progress ??
+    0;
+  const progressMax = 3000;
+  const progressChange = lastMatch?.player_rank_desired_progress_change ?? 0;
+
+  const rawProtection = lastMatch?.player_rank_initial_demotion_protection_games ?? 0;
+  const consumed = lastMatch?.player_rank_consumed_demotion_protection ?? false;
+  const demotionProtectionGames = consumed ? Math.max(0, rawProtection - 1) : rawProtection;
+  const defaultMaxProtection = subrank === 1 ? 5 : 2;
+  const maxDemotionProtectionGames = Math.max(defaultMaxProtection, rawProtection, demotionProtectionGames);
+
+  const calibrationGamesRemaining = lastMatch?.player_rank_initial_calibration_games ?? 0;
+
+  const totalRankedPlayers = badgeDist.reduce((sum, item) => sum + (item.unique_players || 0), 0);
+  const playersAbove = badgeDist
+    .filter((item) => item.badge_level > badge)
+    .reduce((sum, item) => sum + (item.unique_players || 0), 0);
+  const playersBelow = badgeDist
+    .filter((item) => item.badge_level < badge)
+    .reduce((sum, item) => sum + (item.unique_players || 0), 0);
+
+  let topPercentile = 0;
+  let betterThanPercentile = 0;
+  if (totalRankedPlayers > 0) {
+    topPercentile = (playersAbove / totalRankedPlayers) * 100;
+    betterThanPercentile = (playersBelow / totalRankedPlayers) * 100;
+  }
+
+  const topPercentileFormatted =
+    topPercentile < 0.1 ? 'Top 0.1%' : `Top ${topPercentile.toFixed(1)}%`;
+  const betterThanFormatted = `Better than ${betterThanPercentile.toFixed(1)}%`;
+
+  return {
+    badge,
+    rank,
+    subrank,
+    tierName,
+    subrankRoman,
+    badgeImageUrl,
+    progress,
+    progressMax,
+    progressChange,
+    demotionProtectionGames,
+    maxDemotionProtectionGames,
+    calibrationGamesRemaining,
+    percentile: parseFloat(betterThanPercentile.toFixed(1)),
+    topPercentileFormatted,
+    betterThanFormatted,
+    totalRankedPlayers,
+    playersAbove,
+  };
+}
+
 
