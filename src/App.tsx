@@ -14,7 +14,7 @@ import { useProfileSync } from './hooks/useProfileSync';
 import { useDeadlockGameState } from './hooks/useDeadlockGameState';
 import { PlayerGameState } from './services/logs/logWatcher';
 import { loadUserSettings } from './services/storage/userSettings';
-import { saveTrackedPendingMatch } from './services/storage/storage';
+import { isTauriEnvironment, saveTrackedPendingMatch } from './services/storage/storage';
 import { addMatchToQueue, subscribeToMatchQueue, removeMatchFromQueue } from './services/logs/matchQueue';
 import { Match } from './types/match';
 import { calculateHeroPerformance } from './services/analytics';
@@ -47,6 +47,7 @@ const AppInner: React.FC = () => {
   const isImportByIdModalOpen = useUIStore((s) => s.isImportByIdModalOpen);
   const setImportByIdModalOpen = useUIStore((s) => s.setImportByIdModalOpen);
   const isDev = useDevAuthorization();
+  const isDesktop = isTauriEnvironment();
 
   // ── Match Store (Matches, Queue, CRUD) ──
   const matches = useMatchStore((s) => s.matches);
@@ -96,9 +97,10 @@ const AppInner: React.FC = () => {
     loadMatches(profile ? profile.accountId : null);
   }, [loadMatches, profile]);
 
-  // Automatically switch to Draft Assistant view when game enters draft / selection phase
+  // Automatically switch to Draft Assistant view when game enters draft / selection phase (Desktop only)
   const prevGameStateRef = useRef<PlayerGameState | null>(null);
   useEffect(() => {
+    if (!isDesktop) return;
     const prevState = prevGameStateRef.current;
     const currentState = gameContext.state;
     prevGameStateRef.current = currentState;
@@ -107,14 +109,18 @@ const AppInner: React.FC = () => {
     if (settings.autoNavigateToDraft && currentState === 'draft' && prevState !== 'draft') {
       setActiveTab('assistant');
     }
-  }, [gameContext.state, setActiveTab]);
+  }, [gameContext.state, isDesktop, setActiveTab]);
 
-  // Guard developer-only tabs from unauthorized access
+  // Guard developer-only and desktop-only tabs from unauthorized/web access
   useEffect(() => {
+    if (!isDesktop && (activeTab === 'assistant' || activeTab === 'settings')) {
+      setActiveTab('history');
+      return;
+    }
     if (!isDev && (activeTab === 'logs' || activeTab === 'log_match')) {
       setActiveTab('history');
     }
-  }, [isDev, activeTab, setActiveTab]);
+  }, [isDesktop, isDev, activeTab, setActiveTab]);
 
   // Automatically record active matchId from live game logs into tracked pending list
   useEffect(() => {
@@ -277,10 +283,10 @@ const AppInner: React.FC = () => {
         </div>
       )}
 
-      {/* Steampunk-Occult Floating Splash Quote in Valve Oracle (+10° diagonal) */}
+      {/* Steampunk-Occult Floating Splash Quote in Valve Oracle (+10° diagonal, Desktop only) */}
       <HideoutSplashQuote
         quote={hideoutQuote}
-        visible={!isActivelyInMatch}
+        visible={isDesktop && !isActivelyInMatch}
       />
 
       {/* Top Header — Props reduced from 17 to 8 using Zustand */}
@@ -371,11 +377,13 @@ const AppInner: React.FC = () => {
             />
           </ErrorBoundary>
         )}
-        <div className={activeTab === 'assistant' ? 'contents' : 'hidden'}>
-          <ErrorBoundary section="Draft Assistant">
-            <DraftAssistantView matches={matches} gameContext={gameContext} />
-          </ErrorBoundary>
-        </div>
+        {isDesktop && (
+          <div className={activeTab === 'assistant' ? 'contents' : 'hidden'}>
+            <ErrorBoundary section="Draft Assistant">
+              <DraftAssistantView matches={matches} gameContext={gameContext} />
+            </ErrorBoundary>
+          </div>
+        )}
         {activeTab === 'logs' && isDev && (
           <LogDashboardView
             profile={profile}
@@ -384,7 +392,7 @@ const AppInner: React.FC = () => {
             onMatchesUpdated={setMatches}
           />
         )}
-        {activeTab === 'settings' && (
+        {activeTab === 'settings' && isDesktop && (
           <ErrorBoundary section="Settings">
             <SettingsView
               onExport={handleExport}
@@ -403,25 +411,27 @@ const AppInner: React.FC = () => {
         onDisconnect={handleDisconnectProfile}
       />
 
-      {/* Import Match by ID Modal */}
-      <ImportMatchByIdModal
-        isOpen={isImportByIdModalOpen}
-        onClose={() => setImportByIdModalOpen(false)}
-        matchIdInput={importMatchIdInput}
-        onMatchIdInputChange={setImportMatchIdInput}
-        isImporting={isImportingById}
-        error={importByIdError}
-        onSubmit={async (customDateMs) => {
-          const rawId = importMatchIdInput.trim();
-          const targetMatchId = parseInt(rawId, 10);
-          const res = await handleImportMatchById(rawId, setMatches, customDateMs);
-          if (res?.added) {
-            setActiveTab('history');
-            const targetId = res.importedMatch ? res.importedMatch.id : `pending_${targetMatchId}`;
-            setHighlightedMatchIds([targetId]);
-          }
-        }}
-      />
+      {/* Import Match by ID Modal (Desktop only) */}
+      {isDesktop && (
+        <ImportMatchByIdModal
+          isOpen={isImportByIdModalOpen}
+          onClose={() => setImportByIdModalOpen(false)}
+          matchIdInput={importMatchIdInput}
+          onMatchIdInputChange={setImportMatchIdInput}
+          isImporting={isImportingById}
+          error={importByIdError}
+          onSubmit={async (customDateMs) => {
+            const rawId = importMatchIdInput.trim();
+            const targetMatchId = parseInt(rawId, 10);
+            const res = await handleImportMatchById(rawId, setMatches, customDateMs);
+            if (res?.added) {
+              setActiveTab('history');
+              const targetId = res.importedMatch ? res.importedMatch.id : `pending_${targetMatchId}`;
+              setHighlightedMatchIds([targetId]);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

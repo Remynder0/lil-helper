@@ -122,31 +122,36 @@ describe('Developer Security Subsystem', () => {
 
     it('hides Log Dashboard and Supabase Cloud options from unauthorized users', async () => {
       _setDevAuthorizedForTesting(false);
+      (window as any).__TAURI_INTERNALS__ = {};
 
-      render(
-        <ToastProvider>
-          <ProfileDropdownMenu
-            profile={mockProfile}
-            isSyncing={false}
-            cooldownRemaining={0}
-            onSync={vi.fn()}
-            onDisconnect={vi.fn()}
-          />
-        </ToastProvider>
-      );
+      try {
+        render(
+          <ToastProvider>
+            <ProfileDropdownMenu
+              profile={mockProfile}
+              isSyncing={false}
+              cooldownRemaining={0}
+              onSync={vi.fn()}
+              onDisconnect={vi.fn()}
+            />
+          </ToastProvider>
+        );
 
-      // Open menu
-      const button = screen.getByRole('button', { name: /TestDevUser/i });
-      await act(async () => {
-        fireEvent.click(button);
-      });
+        // Open menu
+        const button = screen.getByRole('button', { name: /TestDevUser/i });
+        await act(async () => {
+          fireEvent.click(button);
+        });
 
-      expect(screen.queryByText(/Log Dashboard & Console/i)).toBeNull();
-      expect(screen.getByText(/^Settings$/i)).toBeDefined();
-      expect(screen.getByText(/Switch Profile/i)).toBeDefined();
-      expect(screen.queryByText(/Export Matches/i)).toBeNull();
-      expect(screen.queryByText(/Import Matches/i)).toBeNull();
-      expect(screen.getByText(/Disconnect/i)).toBeDefined();
+        expect(screen.queryByText(/Log Dashboard & Console/i)).toBeNull();
+        expect(screen.getByText(/^Settings$/i)).toBeDefined();
+        expect(screen.getByText(/Switch Profile/i)).toBeDefined();
+        expect(screen.queryByText(/Export Matches/i)).toBeNull();
+        expect(screen.queryByText(/Import Matches/i)).toBeNull();
+        expect(screen.getByText(/Disconnect/i)).toBeDefined();
+      } finally {
+        delete (window as any).__TAURI_INTERNALS__;
+      }
     });
 
     it('shows Log Dashboard option to authorized developers', async () => {

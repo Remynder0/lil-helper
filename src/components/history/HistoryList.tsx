@@ -14,7 +14,7 @@ import {
 } from '../../services/api/deadlockApi';
 import artDecoBadge from '../../assets/art-deco/badge.svg';
 import { RotateCcw, Swords, Flame } from 'lucide-react';
-import { persistMatch } from '../../services/storage/storage';
+import { isTauriEnvironment, persistMatch } from '../../services/storage/storage';
 import { updateQueuedMatchStatus, FIVE_HOURS_MS } from '../../services/logs/matchQueue';
 import { HeroFilter, PlayedHeroItem } from '../HeroFilter';
 import { ReplayRecoveryModal } from './ReplayRecoveryModal';
@@ -134,7 +134,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
       }
 
       // API failed or match is not indexed yet
-      if (isOlderThan5h) {
+      if (isOlderThan5h && isTauriEnvironment()) {
         setSelectedRecoveryMatch(m);
       } else {
         setWaitNoticeMatchId(matchId);
@@ -143,7 +143,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
         }, 6000);
       }
     } catch (err) {
-      if (isOlderThan5h) {
+      if (isOlderThan5h && isTauriEnvironment()) {
         setSelectedRecoveryMatch(m);
       } else {
         setWaitNoticeMatchId(matchId);
@@ -431,18 +431,20 @@ export const HistoryList: React.FC<HistoryListProps> = ({
         </div>
       )}
 
-      {/* Replay Recovery Modal for incomplete matches > 5h */}
-      <ReplayRecoveryModal
-        isOpen={Boolean(selectedRecoveryMatch)}
-        onClose={() => setSelectedRecoveryMatch(null)}
-        match={selectedRecoveryMatch}
-        accountId={profile?.accountId || 0}
-        allMatches={matches}
-        onMatchImported={(imported) => {
-          onMatchImported?.(imported);
-          setSelectedRecoveryMatch(null);
-        }}
-      />
+      {/* Replay Recovery Modal for incomplete matches > 5h (Desktop only) */}
+      {isTauriEnvironment() && (
+        <ReplayRecoveryModal
+          isOpen={Boolean(selectedRecoveryMatch)}
+          onClose={() => setSelectedRecoveryMatch(null)}
+          match={selectedRecoveryMatch}
+          accountId={profile?.accountId || 0}
+          allMatches={matches}
+          onMatchImported={(imported) => {
+            onMatchImported?.(imported);
+            setSelectedRecoveryMatch(null);
+          }}
+        />
+      )}
     </div>
   );
 };

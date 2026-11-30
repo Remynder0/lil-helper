@@ -12,6 +12,7 @@ import {
   loadUserSettings,
   DEFAULT_DEADLOCK_LOG_PATH,
 } from '../services/storage/userSettings';
+import { isTauriEnvironment } from '../services/storage/storage';
 
 /**
  * Adaptive polling intervals in milliseconds (configured centrally in src/config.ts).
@@ -62,7 +63,7 @@ export function useDeadlockGameState() {
     lastUpdated: '',
   });
 
-  const [isWatching, setIsWatching] = useState<boolean>(true);
+  const [isWatching, setIsWatching] = useState<boolean>(() => isTauriEnvironment());
   const consecutiveFailuresRef = useRef<number>(0);
   const latestStateRef = useRef<PlayerGameState>('disconnected');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -72,8 +73,11 @@ export function useDeadlockGameState() {
     latestStateRef.current = gameContext.state;
   }, [gameContext.state]);
 
-  // Auto-detect log path on start only when user has no saved custom override
+  // Auto-detect log path on start only in desktop mode when user has no saved custom override
   useEffect(() => {
+    if (!isTauriEnvironment()) {
+      return;
+    }
     if (loadUserSettings().customLogPath || localStorage.getItem('deadlock_custom_log_path')) {
       return;
     }

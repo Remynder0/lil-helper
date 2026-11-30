@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
 import { AppHeader } from '../components/AppHeader';
 import { ProfileDropdownMenu } from '../components/profile/ProfileDropdownMenu';
 import { ToastProvider } from '../components/Toast';
@@ -28,7 +28,16 @@ const mockProfile = {
 };
 
 describe('AppHeader Navigation & Layout', () => {
-  it('renders centered navigation section buttons for History, Analytics, and Draft Assistant', () => {
+  beforeEach(() => {
+    (window as any).__TAURI_INTERNALS__ = {};
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete (window as any).__TAURI_INTERNALS__;
+  });
+
+  it('renders centered navigation section buttons for History, Analytics, and Draft Assistant in desktop mode', () => {
     render(
       <ToastProvider>
         <AppHeader
@@ -50,6 +59,29 @@ describe('AppHeader Navigation & Layout', () => {
     expect(screen.getByRole('button', { name: /History/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /Analytics/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /Draft Assistant/i })).toBeDefined();
+  });
+
+  it('hides Draft Assistant, live state badge, and Steam login in web mode', () => {
+    delete (window as any).__TAURI_INTERNALS__;
+    render(
+      <ToastProvider>
+        <AppHeader
+          gameContext={{ ...mockGameContext, state: 'in_game', stateLabel: 'IN GAME' }}
+          profile={null}
+          isSyncing={false}
+          cooldownRemaining={0}
+          onSync={vi.fn()}
+          onDisconnect={vi.fn()}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByRole('button', { name: /History/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Analytics/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Draft Assistant/i })).toBeNull();
+    expect(screen.queryByText(/IN GAME/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /Search profile/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /connect \?/i })).toBeNull();
   });
 
   it('renders stats pill as base format with hover indicators for account matches and account winrate', () => {

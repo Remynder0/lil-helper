@@ -186,7 +186,7 @@ src/
 │   ├── HideoutSplashQuote.tsx                # Occult hideout splash quote overlay
 │   ├── PlayerStateBadge.tsx                  # Live game state badge (In Game / In Hideout / Disconnected)
 │   └── Toast.tsx                             # Global toast notification provider & hook
-└── test/                                     # Vitest + Testing Library unit & integration test suites (29 files)
+└── test/                                     # Vitest + Testing Library unit & integration test suites (30 files)
 ```
 
 #### Frontend Coding Standards

@@ -41,7 +41,7 @@ In Deadlock ranked matches, individual execution is critical, but team drafts an
 | **State Management** | [Zustand 5](https://zustand.docs.pmnd.rs/) | Lightweight reactive stores (`useMatchStore`, `useUIStore`) with memoized selectors. |
 | **Styling** | [Tailwind CSS 4](https://tailwindcss.com/) | Art Deco / Occult / Victorian Metal dark gaming aesthetic tailored for Deadlock. |
 | **OCR Engine** | [Tesseract.js 7](https://tesseract.projectnaptha.com/) | Client-side Optical Character Recognition with Levenshtein hero matching and bilingual section detection. |
-| **Testing & Build** | [Vitest 5](https://vitest.dev/) + [Vite 8](https://vitejs.dev/) | 29 automated unit/integration test suites (231 tests) and fast production bundling. |
+| **Testing & Build** | [Vitest 5](https://vitest.dev/) + [Vite 8](https://vitejs.dev/) | 30 automated unit/integration test suites (238 tests) and fast production bundling. |
 
 ---
 
@@ -142,7 +142,7 @@ lil-helper/
 │   ├── types/
 │   │   ├── match.ts                    # Core domain models & draft validation
 │   │   └── demTypes.ts                 # .dem replay structures
-│   ├── test/                           # 29 Vitest unit & integration test suites (231 tests)
+│   ├── test/                           # 30 Vitest unit & integration test suites (238 tests)
 │   ├── App.tsx                         # Root layout & view orchestration
 │   ├── main.tsx                        # Frontend entrypoint
 │   └── index.css                       # Tailwind CSS 4 imports & custom theme tokens
@@ -179,7 +179,7 @@ npm run tauri dev
 # Type-check TypeScript
 npm run check
 
-# Run the automated Vitest test suite (231 tests across 29 suites)
+# Run the automated Vitest test suite (238 tests across 30 suites)
 npx vitest run
 
 # Build production frontend bundle

@@ -11,6 +11,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { useDevAuthorization } from '../../services/devSecurity';
+import { isTauriEnvironment } from '../../services/storage/storage';
 
 interface ProfileDropdownMenuProps {
   profile: ConnectedProfile;
@@ -33,6 +34,7 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
   const setImportByIdModalOpen = useUIStore((s) => s.setImportByIdModalOpen);
   const setProfileModalOpen = useUIStore((s) => s.setProfileModalOpen);
   const isDev = useDevAuthorization();
+  const isDesktop = isTauriEnvironment();
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -104,31 +106,35 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
               </button>
             )}
 
-            {/* Application Settings */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('settings');
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Settings className="w-4 h-4 text-blue-400 shrink-0" />
-              <span>Settings</span>
-            </button>
+            {/* Application Settings (Desktop only) */}
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setIsOpen(false);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
+              >
+                <Settings className="w-4 h-4 text-blue-400 shrink-0" />
+                <span>Settings</span>
+              </button>
+            )}
 
-            {/* Import Match by ID */}
-            <button
-              type="button"
-              onClick={() => {
-                setImportByIdModalOpen(true);
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Search className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Import Match by ID</span>
-            </button>
+            {/* Import Match by ID (Desktop only) */}
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImportByIdModalOpen(true);
+                  setIsOpen(false);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
+              >
+                <Search className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Import Match by ID</span>
+              </button>
+            )}
 
             {/* Switch Account */}
             <button
