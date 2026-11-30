@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import occultCorner from '../assets/occult/corner.svg';
 import { Match, Side, LaneColor, LANE_LABELS } from '../types/match';
 import { HeroPicker } from './HeroPicker';
 import { calculateBestDraftActions } from '../services/analytics';
 import { ParsedGameContext } from '../services/logWatcher';
-import { scanEscapeMenuDraft, ScreenScanResult } from '../services/screenOcr';
+import { scanEscapeMenuDraft } from '../services/screenOcr';
 import { ActiveSlot } from './draft/types';
 import { DraftHeader } from './draft/DraftHeader';
 import { DraftLanesBoard } from './draft/DraftLanesBoard';
 import { DraftDecisionTree } from './draft/DraftDecisionTree';
 import { OcrInspectorModal } from './draft/OcrInspectorModal';
+import { useDraftSession } from '../hooks/useDraftSession';
 
 interface DraftAssistantViewProps {
   matches: Match[];
@@ -17,81 +18,34 @@ interface DraftAssistantViewProps {
 }
 
 export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches, gameContext }) => {
-  // 1. Patron Factions (Side)
-  const [side, setSide] = useState<Side>('hidden_king');
+  const {
+    side,
+    setSide,
+    bannedHeroIds,
+    setBannedHeroIds,
+    myHeroId,
+    setMyHeroId,
+    assignedLane,
+    handleSetAssignedLane,
+    lanes,
+    setLanes,
+    lastScanResult,
+    setLastScanResult,
+    isLanesCollapsed,
+    handleToggleLanesCollapse,
+    triggerAutoCollapse,
+    isManualMode,
+    handleToggleManualMode,
+    handleResetDraft,
+  } = useDraftSession({ gameContext });
+
   const enemySide: Side = side === 'hidden_king' ? 'archmother' : 'hidden_king';
 
-  // 2. Bans (Exactly 2 banned heroes in the game)
-  const [bannedHeroIds, setBannedHeroIds] = useState<(number | null)[]>([null, null]);
-
-  // 3. Your Hero & Assigned Lane
-  const [myHeroId, setMyHeroId] = useState<number | null>(null);
-  const [assignedLane, setAssignedLane] = useState<LaneColor>('green');
-
-  // 4. The 3 Duo Lanes Draft (Yellow, Blue, Green: 2 allies & 2 enemies each = exactly 6v6)
-  const [lanes, setLanes] = useState<Record<LaneColor, { allies: (number | null)[]; enemies: (number | null)[] }>>({
-    yellow: { allies: [null, null], enemies: [null, null] },
-    blue: { allies: [null, null], enemies: [null, null] },
-    green: { allies: [null, null], enemies: [null, null] },
-  });
-
-  const handleSetAssignedLane = (newLane: LaneColor) => {
-    setAssignedLane(newLane);
-    if (myHeroId) {
-      setLanes((prev) => {
-        const next = {
-          yellow: { allies: [...prev.yellow.allies], enemies: [...prev.yellow.enemies] },
-          blue: { allies: [...prev.blue.allies], enemies: [...prev.blue.enemies] },
-          green: { allies: [...prev.green.allies], enemies: [...prev.green.enemies] },
-        };
-
-        // Remove my hero from any current ally slot
-        (['yellow', 'blue', 'green'] as const).forEach((l) => {
-          if (next[l].allies[0] === myHeroId) next[l].allies[0] = null;
-          if (next[l].allies[1] === myHeroId) next[l].allies[1] = null;
-        });
-
-        // Place my hero into slot 0 of the new assigned lane
-        next[newLane].allies[0] = myHeroId;
-        return next;
-      });
-    }
-  };
-
-  // Auto-sync player's assigned lane from gameContext if detected
-  useEffect(() => {
-    if (gameContext?.assignedLane && gameContext.assignedLane !== assignedLane) {
-      handleSetAssignedLane(gameContext.assignedLane);
-    }
-  }, [gameContext?.assignedLane]);
-
-  // Auto-sync player's hero from gameContext if detected
-  useEffect(() => {
-    if (gameContext?.myHeroId && gameContext.myHeroId !== myHeroId) {
-      setMyHeroId(gameContext.myHeroId);
-      setLanes((prev) => {
-        const next = {
-          yellow: { allies: [...prev.yellow.allies], enemies: [...prev.yellow.enemies] },
-          blue: { allies: [...prev.blue.allies], enemies: [...prev.blue.enemies] },
-          green: { allies: [...prev.green.allies], enemies: [...prev.green.enemies] },
-        };
-        // Remove from anywhere else
-        (['yellow', 'blue', 'green'] as const).forEach((l) => {
-          if (next[l].allies[0] === gameContext.myHeroId) next[l].allies[0] = null;
-          if (next[l].allies[1] === gameContext.myHeroId) next[l].allies[1] = null;
-        });
-        next[assignedLane].allies[0] = gameContext.myHeroId;
-        return next;
-      });
-    }
-  }, [gameContext?.myHeroId, assignedLane, myHeroId]);
-
-  // 5. Active slot targeting for one-click hero picker assignment
-  const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>({
-    type: 'lane',
-    lane: 'green',
-    team: 'allies',
-    index: 0,
+  // 5. Active slot targeting for one-click hero picker assignment (only when in manual mode)
+  const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>(() => {
+    return isManualMode
+      ? { type: 'lane', lane: 'green', team: 'allies', index: 0 }
+      : null;
   });
 
   // Memoized: Calculate all picked heroes across all lanes
@@ -175,11 +129,17 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
       const nextBans = [...bannedHeroIds];
       nextBans[activeSlot.index] = heroId;
       setBannedHeroIds(nextBans);
-      // Auto-advance to next ban or first ally slot
+      // Auto-advance to next empty ban slot (0 -> 1 -> 2)
       if (activeSlot.index === 0 && nextBans[1] === null) {
         setActiveSlot({ type: 'ban', index: 1 });
+      } else if ((activeSlot.index === 0 || activeSlot.index === 1) && nextBans[2] === null) {
+        setActiveSlot({ type: 'ban', index: 2 });
       } else {
-        setActiveSlot({ type: 'lane', lane: assignedLane, team: 'allies', index: 0 });
+        if (isManualMode) {
+          setActiveSlot({ type: 'lane', lane: assignedLane, team: 'allies', index: 0 });
+        } else {
+          setActiveSlot(null);
+        }
       }
     } else {
       const { lane: l, team, index } = activeSlot;
@@ -202,21 +162,16 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
   };
 
   const handleReset = () => {
-    setBannedHeroIds([null, null]);
-    setMyHeroId(null);
-    setAssignedLane('green');
-    setLanes({
-      yellow: { allies: [null, null], enemies: [null, null] },
-      blue: { allies: [null, null], enemies: [null, null] },
-      green: { allies: [null, null], enemies: [null, null] },
-    });
-    setActiveSlot({ type: 'lane', lane: 'green', team: 'allies', index: 0 });
+    handleResetDraft(isManualMode, setActiveSlot);
+  };
+
+  const handleToggleManualModeClick = () => {
+    handleToggleManualMode(assignedLane, setActiveSlot);
   };
 
   // Screen OCR Scanning (reads Deadlock Escape Menu on demand)
   const [isScanningScreen, setIsScanningScreen] = useState(false);
   const [scanStatusMessage, setScanStatusMessage] = useState<string | null>(null);
-  const [lastScanResult, setLastScanResult] = useState<ScreenScanResult | null>(null);
   const [showOcrInspector, setShowOcrInspector] = useState(false);
 
   const handleScanScreen = async () => {
@@ -230,11 +185,11 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
       let alliesPlaced = 0;
       let enemiesPlaced = 0;
 
-      setLanes((prev) => {
-        const nextLanes = {
-          yellow: { allies: [...prev.yellow.allies], enemies: [...prev.yellow.enemies] },
-          blue: { allies: [...prev.blue.allies], enemies: [...prev.blue.enemies] },
-          green: { allies: [...prev.green.allies], enemies: [...prev.green.enemies] },
+      setLanes((_prev) => {
+        const nextLanes: Record<LaneColor, { allies: (number | null)[]; enemies: (number | null)[] }> = {
+          yellow: { allies: [null, null], enemies: [null, null] },
+          blue: { allies: [null, null], enemies: [null, null] },
+          green: { allies: [null, null], enemies: [null, null] },
         };
 
         // Deadlock lists heroes in exact lane order:
@@ -271,7 +226,12 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
         setSide(result.detectedSide);
       }
 
-      setScanStatusMessage(`Scan complete: ${alliesPlaced} allies & ${enemiesPlaced} enemies detected! Click "Journal OCR" to inspect details.`);
+      // Expand board initially so user sees the newly populated heroes, then auto-collapse after 3s
+      triggerAutoCollapse();
+
+      setScanStatusMessage(
+        `Scan complete: ${alliesPlaced} allies & ${enemiesPlaced} enemies detected! Collapsing lanes in 3s to show swap/switch options.`
+      );
       setTimeout(() => setScanStatusMessage(null), 8000);
     } catch (err) {
       console.error('Screen OCR scan failed:', err);
@@ -300,18 +260,27 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
         />
       </div>
 
-      <div className="flex flex-col gap-6 relative z-10">
+      <div className="flex flex-col gap-6 relative z-30">
         {/* 1. TOP SETUP HEADER: SIDES + BANS + RESET + LIVE SYNC */}
         <DraftHeader
           side={side}
           onSideChange={setSide}
           bannedHeroIds={bannedHeroIds}
-          onSelectBanSlot={(index) => setActiveSlot({ type: 'ban', index })}
+          onSelectBanSlot={(index) => {
+            if (activeSlot?.type === 'ban' && activeSlot.index === index) {
+              setActiveSlot(null);
+            } else {
+              setActiveSlot({ type: 'ban', index });
+            }
+          }}
           onRemoveBan={(index) => {
             const next = [...bannedHeroIds];
             next[index] = null;
             setBannedHeroIds(next);
           }}
+          onSelectHeroForBan={handleSelectHero}
+          disabledHeroIds={allUnavailableHeroIds}
+          onCloseBanPopover={() => setActiveSlot(null)}
           activeSlot={activeSlot}
           isScanningScreen={isScanningScreen}
           onScanScreen={handleScanScreen}
@@ -319,9 +288,8 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
           onOpenOcrInspector={() => setShowOcrInspector(true)}
           onReset={handleReset}
           scanStatusMessage={scanStatusMessage}
-          gameContext={gameContext}
-          assignedLane={assignedLane}
-          onSetAssignedLane={handleSetAssignedLane}
+          isManualMode={isManualMode}
+          onToggleManualMode={handleToggleManualModeClick}
         />
 
         {/* 2. THE 3 DUO LANES BOARD */}
@@ -342,35 +310,42 @@ export const DraftAssistantView: React.FC<DraftAssistantViewProps> = ({ matches,
             }
           }}
           onSetAssignedLane={handleSetAssignedLane}
+          isManualMode={isManualMode}
+          isCollapsed={isLanesCollapsed}
+          onToggleCollapse={handleToggleLanesCollapse}
         />
 
         {/* 3. OPTIMAL ACTIONS VISUAL DECISION TREE & 4. FAST HERO PICKER */}
-        {/* Stacks vertically on base/small screens, splits side-by-side on wide/2K screens */}
+        {/* In Auto Mode: Decision Tree spans full width (bans selected via floating popover bubble in header). In Manual Mode: Decision Tree on left, HeroPicker on right */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          <div className="xl:col-span-7 flex flex-col gap-6">
+          <div className={isManualMode ? 'xl:col-span-7 flex flex-col gap-6' : 'xl:col-span-12 flex flex-col gap-6'}>
             <DraftDecisionTree
               bestActionsAdvisor={bestActionsAdvisor}
               myHeroId={myHeroId}
+              isManualMode={isManualMode}
+              onSwitchToManual={handleToggleManualModeClick}
             />
           </div>
 
-          <div className="xl:col-span-5 xl:sticky xl:top-[90px]">
-            <HeroPicker
-              title={
-                activeSlot?.type === 'ban'
-                  ? `Select Hero to Ban #${activeSlot.index + 1}`
-                  : activeSlot
-                  ? `Pick Hero for ${activeSlot.team === 'allies' ? 'Allied Duo' : 'Enemy Duo'} (${LANE_LABELS[activeSlot.lane]} Slot #${activeSlot.index + 1})`
-                  : 'Select a hero'
-              }
-              subtitle="Only 1 copy per hero allowed in the match. Banned heroes and already picked heroes are disabled."
-              selectedHeroIds={allUnavailableHeroIds}
-              disabledHeroIds={allUnavailableHeroIds}
-              onSelectHero={handleSelectHero}
-              accentColor={activeSlot?.type === 'ban' ? 'default' : activeSlot?.team === 'allies' ? side : enemySide}
-              variant="occult"
-            />
-          </div>
+          {isManualMode && (
+            <div className="xl:col-span-5 xl:sticky xl:top-[90px]">
+              <HeroPicker
+                title={
+                  activeSlot?.type === 'ban'
+                    ? `Select Hero to Ban #${activeSlot.index + 1}`
+                    : activeSlot
+                    ? `Pick Hero for ${activeSlot.team === 'allies' ? 'Allied Duo' : 'Enemy Duo'} (${LANE_LABELS[activeSlot.lane]} Slot #${activeSlot.index + 1})`
+                    : 'Select a hero'
+                }
+                subtitle="Only 1 copy per hero allowed in the match. Banned heroes and already picked heroes are disabled."
+                selectedHeroIds={allUnavailableHeroIds}
+                disabledHeroIds={allUnavailableHeroIds}
+                onSelectHero={handleSelectHero}
+                accentColor={activeSlot?.type === 'ban' ? 'default' : activeSlot?.team === 'allies' ? side : enemySide}
+                variant="occult"
+              />
+            </div>
+          )}
         </div>
 
       {/* 5. OCR JOURNAL & DIAGNOSTIC MODAL */}

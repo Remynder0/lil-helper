@@ -1,6 +1,61 @@
 import { Match, Side, MatchResult, LaneColor, LaneOutcome } from '../types/match';
+import { logApiRequest } from './apiLogger';
 
 const BASE_API_URL = 'https://api.deadlock-api.com/v1';
+
+async function apiFetch(
+  url: string,
+  init?: RequestInit,
+  customSummary?: string
+): Promise<Response> {
+  const start = performance.now();
+  const method = init?.method || 'GET';
+  const endpoint = url.startsWith(BASE_API_URL) ? url.slice(BASE_API_URL.length) : url;
+
+  try {
+    const res = await fetch(url, init);
+    const durationMs = Math.round(performance.now() - start);
+
+    let summary = customSummary || `HTTP ${res.status}`;
+    if (res.status === 200) {
+      summary = customSummary || 'OK (200)';
+    } else if (res.status === 429) {
+      summary = 'Rate Limited (429)';
+    } else if (res.status === 404) {
+      summary = 'Not Found (404)';
+    } else if (res.status === 503) {
+      summary = 'Steam Unavailable (503)';
+    }
+
+    logApiRequest({
+      method,
+      url,
+      endpoint,
+      status: res.status,
+      statusText: res.statusText || String(res.status),
+      durationMs,
+      success: res.ok,
+      summary,
+      error: res.ok ? undefined : `HTTP ${res.status} ${res.statusText}`,
+    });
+
+    return res;
+  } catch (err: any) {
+    const durationMs = Math.round(performance.now() - start);
+    logApiRequest({
+      method,
+      url,
+      endpoint,
+      status: 0,
+      statusText: 'Network Error',
+      durationMs,
+      success: false,
+      summary: 'Connection Error',
+      error: err?.message || String(err),
+    });
+    throw err;
+  }
+}
 
 export interface SteamProfileSearchResult {
   account_id: number;
@@ -55,6 +110,7 @@ export interface RawMatchPlayerMetadata {
   account_id: number;
   hero_id: number;
   team: number; // 0 or 1
+  player_slot?: number;
   assigned_lane?: number; // 1, 4, 6 or other
   kills?: number;
   deaths?: number;
@@ -97,7 +153,7 @@ export async function searchSteamProfiles(query: string): Promise<SteamProfileSe
     const url = `${BASE_API_URL}/players/steam-search?search_query=${encodeURIComponent(
       trimmed
     )}&limit=10&min_matches_played_last_30d=0`;
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (!res.ok) {
       if (isDigits) {
         return [{ account_id: Number(trimmed), personaname: `Account #${trimmed}` }];
@@ -135,7 +191,7 @@ export async function fetchPlayerRankedMatches(
   accountId: number
 ): Promise<RawPlayerMatchHistoryEntry[]> {
   const url = `${BASE_API_URL}/players/${accountId}/match-history`;
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     headers: {
       'Cache-Control': 'no-cache, no-store, must-revalidate',
       Pragma: 'no-cache',
@@ -209,7 +265,7 @@ export async function fetchMatchMetadataWithStatus(
 
   for (let attempt = 0; attempt <= retryCount; attempt++) {
     try {
-      const res = await fetch(url, { headers });
+      const res = await apiFetch(url, { headers });
 
       if (res.ok) {
         const data = (await res.json()) as RawMatchMetadata;
@@ -298,17 +354,16 @@ export async function fetchMatchMetadata(matchId: number): Promise<RawMatchMetad
 
 /**
  * Maps raw assigned_lane (1, 4, 6 or others) to our 3 duo lanes: 'yellow' | 'blue' | 'green'.
+ * Returns undefined if lane number doesn't match any known lane.
+ * Exported so it can be reused by the .dem parser path.
  */
-function mapRawLaneToLaneColor(rawLane?: number): LaneColor {
+export function mapRawLaneToLaneColor(rawLane?: number): LaneColor | undefined {
   if (rawLane === 1) return 'yellow';
   if (rawLane === 4) return 'blue';
   if (rawLane === 6) return 'green';
-  return 'green';
+  return undefined;
 }
 
-/**
- * Converts a raw ranked match and its metadata into our internal `Match` entity.
- */
 /**
  * Maps Source 2 objective ID to assigned lane:
  * 1 = Yellow, 4 = Blue, 3 = Green
@@ -321,11 +376,61 @@ function mapObjectiveToRawLane(objectiveId: number): number | null {
 }
 
 /**
- * Calculates lane outcome at 12 minutes (time_stamp_s === 720, or fallback to 540 if unavailable):
+ * Source-agnostic input for lane outcome calculation.
+ * Can be populated from API net_worth stats OR from .dem m_unNetWorth at tick ~720s.
+ */
+export interface LaneNWSample {
+  myLaneSouls: number;
+  enemyLaneSouls: number;
+}
+
+export interface GuardianTiming {
+  myGuardianDestroyedAt?: number;
+  enemyGuardianDestroyedAt?: number;
+}
+
+/**
+ * Pure lane outcome calculation — source agnostic (works for API and .dem).
+ * Rules:
  * - Soul difference >= 5000: sufficient on its own (won / lost)
  * - Guardian destroyed >= 4 minutes (240s) before enemy/own: sufficient on its own (won / lost)
  * - Soul difference >= 3000 AND >= 2 minutes (120s) guardian advance: won / lost
  * - Otherwise: even
+ * Returns undefined if no soul data available.
+ */
+export function computeLaneOutcome(
+  nwSample: LaneNWSample,
+  guardians?: GuardianTiming
+): LaneOutcome | undefined {
+  const { myLaneSouls, enemyLaneSouls } = nwSample;
+
+  if (myLaneSouls === 0 && enemyLaneSouls === 0) return undefined;
+
+  const soulDiff = myLaneSouls - enemyLaneSouls;
+
+  const myGuardianDeathTime = guardians?.myGuardianDestroyedAt ?? 99999;
+  const enemyGuardianDeathTime = guardians?.enemyGuardianDestroyedAt ?? 99999;
+  // Positive if enemy guardian died before ours (we took down their guardian earlier)
+  const guardianTimeAdvantage = myGuardianDeathTime - enemyGuardianDeathTime;
+
+  // Rule 1: 5000 soul difference is sufficient on its own
+  if (soulDiff >= 5000) return 'won';
+  if (soulDiff <= -5000) return 'lost';
+
+  // Rule 2: >= 4 minutes (240s) guardian difference is notable on its own
+  if (guardianTimeAdvantage >= 240) return 'won';
+  if (guardianTimeAdvantage <= -240) return 'lost';
+
+  // Rule 3: >= 3000 soul difference AND >= 2 minutes (120s) guardian advantage
+  if (soulDiff >= 3000 && guardianTimeAdvantage >= 120) return 'won';
+  if (soulDiff <= -3000 && guardianTimeAdvantage <= -120) return 'lost';
+
+  return 'even';
+}
+
+/**
+ * Calculates lane outcome at 12 minutes (time_stamp_s === 720, or fallback to 540 if unavailable).
+ * Wraps computeLaneOutcome with API-specific data extraction.
  */
 export function calculateLaneOutcome(
   players: RawMatchPlayerMetadata[],
@@ -333,7 +438,7 @@ export function calculateLaneOutcome(
   myLane: number,
   myTeam: number
 ): LaneOutcome | undefined {
-  const enemyTeam = myTeam === 0 ? 1 : 0;
+  const enemyTeam = myTeam === 0 ? 1 : myTeam === 1 ? 0 : myTeam === 2 ? 3 : 2;
 
   const myDuo = players.filter((p) => p.team === myTeam && p.assigned_lane === myLane);
   const enemyDuo = players.filter((p) => p.team === enemyTeam && p.assigned_lane === myLane);
@@ -362,14 +467,6 @@ export function calculateLaneOutcome(
     );
   }
 
-  // If neither 12-minute nor 9-minute stats are available, don't guess
-  if (myNW === 0 && enemyNW === 0) {
-    return undefined;
-  }
-
-  const soulDiff = myNW - enemyNW;
-
-  // Guardian timing comparison
   const myGuardian = objectives?.find(
     (o) => o.team === myTeam && mapObjectiveToRawLane(o.team_objective_id) === myLane && o.destroyed_time_s > 0
   );
@@ -377,25 +474,13 @@ export function calculateLaneOutcome(
     (o) => o.team === enemyTeam && mapObjectiveToRawLane(o.team_objective_id) === myLane && o.destroyed_time_s > 0
   );
 
-  const myGuardianDeathTime = myGuardian ? myGuardian.destroyed_time_s : 99999;
-  const enemyGuardianDeathTime = enemyGuardian ? enemyGuardian.destroyed_time_s : 99999;
-
-  // Positive if enemy guardian died before ours (we took down their guardian earlier)
-  const guardianTimeAdvantage = myGuardianDeathTime - enemyGuardianDeathTime;
-
-  // Rule 1: 5000 soul difference is sufficient on its own
-  if (soulDiff >= 5000) return 'won';
-  if (soulDiff <= -5000) return 'lost';
-
-  // Rule 2: >= 4 minutes (240s) guardian difference is notable on its own
-  if (guardianTimeAdvantage >= 240) return 'won';
-  if (guardianTimeAdvantage <= -240) return 'lost';
-
-  // Rule 3: >= 3000 soul difference AND >= 2 minutes (120s) guardian advantage
-  if (soulDiff >= 3000 && guardianTimeAdvantage >= 120) return 'won';
-  if (soulDiff <= -3000 && guardianTimeAdvantage <= -120) return 'lost';
-
-  return 'even';
+  return computeLaneOutcome(
+    { myLaneSouls: myNW, enemyLaneSouls: enemyNW },
+    {
+      myGuardianDestroyedAt: myGuardian?.destroyed_time_s,
+      enemyGuardianDestroyedAt: enemyGuardian?.destroyed_time_s,
+    }
+  );
 }
 
 /**
@@ -454,12 +539,15 @@ export function convertToAppMatch(
   let laneAllyId: number | undefined;
   let laneOpponents: number[] | undefined;
   let laneOutcome: LaneOutcome | undefined;
+  let playerSlot: number | undefined;
   let rankedBadge: number | null = null;
   let rankedRank: number | null = null;
   let rankedSubrank: number | null = null;
   let rankedDelta: number | null = null;
   let rankedProgress: number | null = null;
   let rankedInitialProgress: number | null = null;
+  let rankedDemotionProtection: number | null = null;
+  let rankedConsumedDemotionProtection: boolean | null = null;
 
   if (metadata?.match_info?.players) {
     const players = metadata.match_info.players;
@@ -468,10 +556,17 @@ export function convertToAppMatch(
       (p) => p.account_id === historyEntry.account_id || p.hero_id === myHeroId
     );
 
+    if (myPlayerMeta?.player_slot !== undefined) {
+      playerSlot = myPlayerMeta.player_slot;
+    }
+
     const allyPlayers = players.filter(
       (p) => p.team === myTeam && p.hero_id !== myHeroId
     );
     const enemyPlayers = players.filter((p) => p.team !== myTeam);
+
+    allyPlayers.sort((a, b) => (a.assigned_lane ?? 99) - (b.assigned_lane ?? 99));
+    enemyPlayers.sort((a, b) => (a.assigned_lane ?? 99) - (b.assigned_lane ?? 99));
 
     allies = allyPlayers.map((p) => p.hero_id).slice(0, 5);
     enemies = enemyPlayers.map((p) => p.hero_id).slice(0, 6);
@@ -504,9 +599,25 @@ export function convertToAppMatch(
         rankedRank = Math.floor(rankedBadge / 10);
         rankedSubrank = rankedBadge % 10;
       }
-      rankedDelta = rankData.desired_progress_change ?? historyEntry.ranked_delta ?? null;
+      if (
+        rankData.consumed_demotion_protection &&
+        rankData.final_flat_progress !== undefined &&
+        rankData.final_flat_progress !== null &&
+        rankData.initial_flat_progress !== undefined &&
+        rankData.initial_flat_progress !== null
+      ) {
+        rankedDelta = rankData.final_flat_progress - rankData.initial_flat_progress;
+      } else {
+        rankedDelta = rankData.desired_progress_change ?? historyEntry.ranked_delta ?? null;
+      }
       rankedProgress = rankData.final_flat_progress ?? null;
       rankedInitialProgress = rankData.initial_flat_progress ?? null;
+      const initialShields = rankData.initial_demotion_protection_games ?? null;
+      const consumedShield = rankData.consumed_demotion_protection ?? false;
+      rankedConsumedDemotionProtection = consumedShield;
+      rankedDemotionProtection = initialShields !== null
+        ? (consumedShield ? Math.max(0, initialShields - 1) : initialShields)
+        : null;
     }
   }
 
@@ -541,13 +652,96 @@ export function convertToAppMatch(
     laneAllyId,
     laneOpponents,
     laneOutcome,
+    playerSlot,
     rankedBadge,
     rankedRank,
     rankedSubrank,
     rankedDelta,
     rankedProgress,
     rankedInitialProgress,
+    rankedDemotionProtection,
+    rankedConsumedDemotionProtection,
     notes: `Ranked Match #${historyEntry.match_id} (Auto-imported from Deadlock API)`,
+  };
+}
+
+/**
+ * Converts a DemParseResult (from the Rust .dem parser) into a Match entity.
+ * Reuses mapRawLaneToLaneColor and computeLaneOutcome to avoid duplication.
+ * Automatically populates ranked progression fields if calculatedRanked is provided.
+ *
+ * @param dem - Result from the Rust parse_dem_file Tauri command
+ * @param rankedData - Calculated ranked progression from deadlock rules, or a string note
+ */
+export function convertDemResultToMatch(
+  dem: import('../types/demTypes').DemParseResult,
+  rankedData?: import('../services/rankedCalculator').CalculatedRankedProgression | string,
+  fallbackDate?: string
+): Match {
+  // team 2 = Hidden King, team 3 = Archmother
+  const side: Side = dem.myTeam === 2 ? 'hidden_king' : 'archmother';
+  const winnerTeam = dem.winningTeam;
+  const result: MatchResult =
+    dem.myTeam === winnerTeam ? 'win' : winnerTeam === 0 ? 'cancel' : 'loss';
+
+  const lane = mapRawLaneToLaneColor(dem.lane);
+
+  // Lane outcome via souls at T=720s & guardian timings — same logic as calculateLaneOutcome
+  const laneOutcome: LaneOutcome | undefined =
+    dem.myLaneSoulsAt720 !== undefined && dem.enemyLaneSoulsAt720 !== undefined
+      ? computeLaneOutcome(
+          {
+            myLaneSouls: dem.myLaneSoulsAt720,
+            enemyLaneSouls: dem.enemyLaneSoulsAt720,
+          },
+          {
+            myGuardianDestroyedAt: dem.myGuardianDestroyedAt,
+            enemyGuardianDestroyedAt: dem.enemyGuardianDestroyedAt,
+          }
+        )
+      : undefined;
+
+  const allies = [...dem.allies];
+  const enemies = [...dem.enemies];
+
+  // Pad arrays to expected lengths (same as API path)
+  while (allies.length < 5) allies.push(0);
+  while (enemies.length < 6) enemies.push(0);
+
+  const isCalculatedObj = typeof rankedData === 'object' && rankedData !== null;
+  const calc = isCalculatedObj ? rankedData : undefined;
+
+  const validDate =
+    fallbackDate && fallbackDate.trim().length > 5
+      ? fallbackDate.trim()
+      : dem.dateIso && dem.dateIso.trim().length > 5
+      ? dem.dateIso.trim()
+      : new Date().toISOString();
+
+  return {
+    id: `dem_${dem.matchId}`,
+    matchId: dem.matchId,
+    date: validDate,
+    side,
+    myHeroId: dem.myHeroId,
+    allies,
+    enemies,
+    result,
+    durationSeconds: dem.durationSeconds,
+    lane,
+    laneAllyId: dem.laneAllyId,
+    laneOpponents: dem.laneOpponents.length > 0 ? dem.laneOpponents : undefined,
+    laneOutcome,
+    // Ranked progression deduced from Deadlock rules
+    rankedBadge: calc?.rankedBadge ?? null,
+    rankedRank: calc?.rankedRank ?? null,
+    rankedSubrank: calc?.rankedSubrank ?? null,
+    rankedDelta: calc?.rankedDelta ?? null,
+    rankedProgress: calc?.rankedProgress ?? null,
+    rankedInitialProgress: calc?.rankedInitialProgress ?? null,
+    rankedDemotionProtection: calc?.rankedDemotionProtection ?? null,
+    rankedConsumedDemotionProtection: calc?.rankedConsumedDemotionProtection ?? null,
+    notes: `Ranked Match #${dem.matchId} (Manual ID Import)`,
   };
 }
 
@@ -644,9 +838,24 @@ export async function backfillRankedDataForMatches(
               rankedBadge: badge,
               rankedRank: rank,
               rankedSubrank: subrank,
-              rankedDelta: rankData.desired_progress_change ?? null,
+              rankedDelta:
+                rankData.consumed_demotion_protection &&
+                rankData.final_flat_progress !== undefined &&
+                rankData.final_flat_progress !== null &&
+                rankData.initial_flat_progress !== undefined &&
+                rankData.initial_flat_progress !== null
+                  ? rankData.final_flat_progress - rankData.initial_flat_progress
+                  : rankData.desired_progress_change ?? null,
               rankedProgress: rankData.final_flat_progress ?? null,
               rankedInitialProgress: rankData.initial_flat_progress ?? null,
+              rankedDemotionProtection:
+                rankData.initial_demotion_protection_games !== undefined &&
+                rankData.initial_demotion_protection_games !== null
+                  ? (rankData.consumed_demotion_protection
+                      ? Math.max(0, rankData.initial_demotion_protection_games - 1)
+                      : rankData.initial_demotion_protection_games)
+                  : null,
+              rankedConsumedDemotionProtection: rankData.consumed_demotion_protection ?? false,
             };
             updatedMap.set(m.id, updated);
           }
@@ -805,6 +1014,7 @@ export interface PlayerRankStanding {
   badgeImageUrl: string;
   progress: number;
   progressMax: number;
+  flatProgress?: number;
   progressChange: number;
   demotionProtectionGames: number;
   maxDemotionProtectionGames: number;
@@ -841,7 +1051,7 @@ export async function fetchBadgeDistribution(): Promise<RawBadgeDistributionEntr
     return cachedBadgeDistribution.data;
   }
   try {
-    const res = await fetch(`${BASE_API_URL}/analytics/badge-distribution`);
+    const res = await apiFetch(`${BASE_API_URL}/analytics/badge-distribution`);
     if (!res.ok) {
       if (cachedBadgeDistribution) return cachedBadgeDistribution.data;
       return [];
@@ -857,7 +1067,7 @@ export async function fetchBadgeDistribution(): Promise<RawBadgeDistributionEntr
 
 export async function fetchPlayerRank(accountId: number): Promise<RawPlayerRankResponse | null> {
   try {
-    const res = await fetch(`${BASE_API_URL}/players/${accountId}/rank`);
+    const res = await apiFetch(`${BASE_API_URL}/players/${accountId}/rank`);
     if (!res.ok) {
       return null;
     }
@@ -869,11 +1079,93 @@ export async function fetchPlayerRank(accountId: number): Promise<RawPlayerRankR
   }
 }
 
-export async function fetchPlayerRankStanding(accountId: number): Promise<PlayerRankStanding | null> {
+/**
+ * Builds a PlayerRankStanding directly from a local match entity,
+ * combining local calculated progression with global leaderboard percentile.
+ */
+export function buildRankStandingFromLocalMatch(
+  match: Match,
+  badgeDist: RawBadgeDistributionEntry[] = []
+): PlayerRankStanding | null {
+  if (match.rankedProgress === undefined || match.rankedProgress === null) {
+    return null;
+  }
+
+  const currentProgress = match.rankedProgress;
+  const rank = match.rankedRank || (match.rankedBadge ? Math.floor(match.rankedBadge / 10) : 1);
+  const subrank = Math.min(6, Math.max(1, Math.floor((currentProgress % 6000) / 1000) + 1));
+  const badge = rank * 10 + subrank;
+  const tierName = DEADLOCK_RANK_NAMES[rank] || `Rank ${rank}`;
+  const subrankRoman = ROMAN_NUMERALS[subrank] || (subrank > 0 ? String(subrank) : '');
+  const badgeImageUrl = `https://api.deadlock-api.com/v1/assets/ranks/${rank}/${subrank}/image`;
+
+  const progress = currentProgress % 1000;
+  const progressMax = 1000;
+  const progressChange = match.rankedDelta ?? 0;
+
+  const defaultMaxProtection = subrank === 1 ? 5 : 2;
+  const demotionProtectionGames = match.rankedDemotionProtection ?? defaultMaxProtection;
+  const maxDemotionProtectionGames = Math.max(defaultMaxProtection, demotionProtectionGames);
+
+  const totalRankedPlayers = badgeDist.reduce((sum, item) => sum + (item.unique_players || 0), 0);
+  const playersAbove = badgeDist
+    .filter((item) => item.badge_level > badge)
+    .reduce((sum, item) => sum + (item.unique_players || 0), 0);
+  const playersBelow = badgeDist
+    .filter((item) => item.badge_level < badge)
+    .reduce((sum, item) => sum + (item.unique_players || 0), 0);
+
+  let topPercentile = 0;
+  let betterThanPercentile = 0;
+  if (totalRankedPlayers > 0) {
+    topPercentile = (playersAbove / totalRankedPlayers) * 100;
+    betterThanPercentile = (playersBelow / totalRankedPlayers) * 100;
+  }
+
+  const topPercentileFormatted =
+    totalRankedPlayers > 0
+      ? topPercentile < 0.1
+        ? 'Top 0.1%'
+        : `Top ${topPercentile.toFixed(1)}%`
+      : 'Top --%';
+  const betterThanFormatted =
+    totalRankedPlayers > 0 ? `Better than ${betterThanPercentile.toFixed(1)}%` : 'Active player';
+
+  return {
+    badge,
+    rank,
+    subrank,
+    tierName,
+    subrankRoman,
+    badgeImageUrl,
+    progress,
+    progressMax,
+    flatProgress: currentProgress,
+    progressChange,
+    demotionProtectionGames,
+    maxDemotionProtectionGames,
+    calibrationGamesRemaining: 0,
+    percentile: parseFloat(betterThanPercentile.toFixed(1)),
+    topPercentileFormatted,
+    betterThanFormatted,
+    totalRankedPlayers,
+    playersAbove,
+  };
+}
+
+export async function fetchPlayerRankStanding(
+  accountId: number,
+  latestLocalMatch?: Match | null
+): Promise<PlayerRankStanding | null> {
   const [rankData, badgeDist] = await Promise.all([
     fetchPlayerRank(accountId),
     fetchBadgeDistribution(),
   ]);
+
+  // Priority: if a local match has ranked data, use it as the source of truth for the player's rank!
+  if (latestLocalMatch && latestLocalMatch.rankedProgress !== undefined && latestLocalMatch.rankedProgress !== null) {
+    return buildRankStandingFromLocalMatch(latestLocalMatch, badgeDist);
+  }
 
   if (!rankData || rankData.rank === undefined) {
     return null;
@@ -887,11 +1179,13 @@ export async function fetchPlayerRankStanding(accountId: number): Promise<Player
   const badgeImageUrl = `https://api.deadlock-api.com/v1/assets/ranks/${rank}/${subrank}/image`;
 
   const lastMatch = rankData.last_match;
-  const progress =
+  const rawFlatProgress =
     lastMatch?.player_rank_final_flat_progress ??
     lastMatch?.player_rank_initial_flat_progress ??
     0;
-  const progressMax = 3000;
+  // Progress within subrank (each subrank has 1,000 points in Deadlock)
+  const progress = rawFlatProgress % 1000;
+  const progressMax = 1000;
   const progressChange = lastMatch?.player_rank_desired_progress_change ?? 0;
 
   const rawProtection = lastMatch?.player_rank_initial_demotion_protection_games ?? 0;
@@ -930,6 +1224,7 @@ export async function fetchPlayerRankStanding(accountId: number): Promise<Player
     badgeImageUrl,
     progress,
     progressMax,
+    flatProgress: rawFlatProgress,
     progressChange,
     demotionProtectionGames,
     maxDemotionProtectionGames,

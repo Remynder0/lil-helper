@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { HeroAvatar } from './HeroAvatar';
 import { HEROES, getHeroById } from '../data/heroes';
-import { Match, Side, MatchResult, SIDE_LABELS, RESULT_LABELS, LANE_LABELS, LANE_OUTCOME_LABELS, ConnectedProfile } from '../types/match';
-import { fetchPlayerRankStanding, PlayerRankStanding } from '../services/deadlockApi';
+import { Match, Side, MatchResult, SIDE_LABELS, RESULT_LABELS, LANE_LABELS, LANE_OUTCOME_LABELS, LaneColor, ConnectedProfile } from '../types/match';
+import { fetchPlayerRankStanding, PlayerRankStanding, buildRankStandingFromLocalMatch } from '../services/deadlockApi';
 import occultBadge from '../assets/occult/badge.svg';
 import victorianBadge from '../assets/victorian-metal/badge.svg';
 import victorianDivider from '../assets/victorian-metal/divider.svg';
@@ -23,7 +23,132 @@ import {
   Flame,
   Shield,
   TrendingUp,
+  AlertTriangle,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
+import { fetchSingleMatchResultById } from '../services/deadlockApi';
+import { persistMatch } from '../services/storage';
+import { updateQueuedMatchStatus, formatDurationDHM } from '../services/matchQueue';
+import { ReplayRecoveryModal } from './ReplayRecoveryModal';
+
+export interface LaneDuo {
+  lane: LaneColor;
+  heroes: number[];
+}
+
+/**
+ * Organizes a match's draft into 3 map duos (Yellow, Blue, Green).
+ * Places the player and partner in their actual lane duo, keeping
+ * the player's hero at their authentic map lane.
+ */
+export function getLanedTeamDuos(m: Match): { yourTeam: LaneDuo[]; enemyTeam: LaneDuo[] } {
+  // 1. Determine player's lane
+  let playerLane: LaneColor = m.lane || 'yellow';
+  if (!m.lane && m.playerSlot) {
+    if (m.playerSlot <= 2) playerLane = 'yellow';
+    else if (m.playerSlot <= 4) playerLane = 'blue';
+    else playerLane = 'green';
+  }
+
+  // 2. Build Your Team
+  const alliesList = Array.isArray(m.allies) ? m.allies : [];
+  const partnerId =
+    m.laneAllyId !== undefined && alliesList.includes(m.laneAllyId)
+      ? m.laneAllyId
+      : undefined;
+
+  const remainingAllies = partnerId !== undefined
+    ? alliesList.filter((id) => id !== partnerId)
+    : [...alliesList];
+
+  let playerDuo: number[];
+  let otherAllies: number[];
+
+  if (partnerId !== undefined) {
+    playerDuo = [m.myHeroId, partnerId];
+    otherAllies = remainingAllies;
+  } else if (remainingAllies.length > 0) {
+    playerDuo = [m.myHeroId, remainingAllies[0]];
+    otherAllies = remainingAllies.slice(1);
+  } else {
+    playerDuo = [m.myHeroId];
+    otherAllies = [];
+  }
+
+  const pair1 = otherAllies.slice(0, 2);
+  const pair2 = otherAllies.slice(2, 4);
+
+  let yourYellow: number[];
+  let yourBlue: number[];
+  let yourGreen: number[];
+
+  if (playerLane === 'yellow') {
+    yourYellow = playerDuo;
+    yourBlue = pair1;
+    yourGreen = pair2;
+  } else if (playerLane === 'blue') {
+    yourYellow = pair1;
+    yourBlue = playerDuo;
+    yourGreen = pair2;
+  } else {
+    yourYellow = pair1;
+    yourBlue = pair2;
+    yourGreen = playerDuo;
+  }
+
+  const yourTeam: LaneDuo[] = [
+    { lane: 'yellow', heroes: yourYellow },
+    { lane: 'blue', heroes: yourBlue },
+    { lane: 'green', heroes: yourGreen },
+  ];
+
+  // 3. Build Enemy Team
+  const enemiesList = Array.isArray(m.enemies) ? m.enemies : [];
+  const directOpponents = Array.isArray(m.laneOpponents) ? m.laneOpponents : [];
+  const oppIdsInEnemies = directOpponents.filter((id) => enemiesList.includes(id));
+
+  let enemyYellow: number[];
+  let enemyBlue: number[];
+  let enemyGreen: number[];
+
+  if (oppIdsInEnemies.length > 0) {
+    const oppDuo = [...oppIdsInEnemies];
+    const remainingEnemies = enemiesList.filter((id) => !oppDuo.includes(id));
+    while (oppDuo.length < 2 && remainingEnemies.length > 0) {
+      oppDuo.push(remainingEnemies.shift()!);
+    }
+
+    const enemyPair1 = remainingEnemies.slice(0, 2);
+    const enemyPair2 = remainingEnemies.slice(2, 4);
+
+    if (playerLane === 'yellow') {
+      enemyYellow = oppDuo;
+      enemyBlue = enemyPair1;
+      enemyGreen = enemyPair2;
+    } else if (playerLane === 'blue') {
+      enemyYellow = enemyPair1;
+      enemyBlue = oppDuo;
+      enemyGreen = enemyPair2;
+    } else {
+      enemyYellow = enemyPair1;
+      enemyBlue = enemyPair2;
+      enemyGreen = oppDuo;
+    }
+  } else {
+    enemyYellow = enemiesList.slice(0, 2);
+    enemyBlue = enemiesList.slice(2, 4);
+    enemyGreen = enemiesList.slice(4, 6);
+  }
+
+  const enemyTeam: LaneDuo[] = [
+    { lane: 'yellow', heroes: enemyYellow },
+    { lane: 'blue', heroes: enemyBlue },
+    { lane: 'green', heroes: enemyGreen },
+  ];
+
+  return { yourTeam, enemyTeam };
+}
 
 interface HistoryListProps {
   matches: Match[];
@@ -34,6 +159,7 @@ interface HistoryListProps {
   highlightedMatchIds?: string[] | null;
   highlightedStreakType?: 'win' | 'loss' | null;
   onClearHighlight?: () => void;
+  onMatchImported?: (match: Match) => void;
   className?: string;
 }
 
@@ -46,23 +172,32 @@ export const HistoryList: React.FC<HistoryListProps> = ({
   highlightedMatchIds,
   highlightedStreakType,
   onClearHighlight,
+  onMatchImported,
   className = '',
 }) => {
+  // Chronological ranked matches from local history
+  const latestLocalRankedMatch = useMemo(() => {
+    const ranked = matches
+      .filter((m) => m.rankedProgress !== undefined && m.rankedProgress !== null)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return ranked.length > 0 ? ranked[ranked.length - 1] : null;
+  }, [matches]);
+
   // Rank Standing state
-  const [rankStanding, setRankStanding] = useState<PlayerRankStanding | null>(null);
+  const [apiStanding, setApiStanding] = useState<PlayerRankStanding | null>(null);
   const [isLoadingRank, setIsLoadingRank] = useState<boolean>(false);
 
   useEffect(() => {
     if (!profile?.accountId) {
-      setRankStanding(null);
+      setApiStanding(null);
       return;
     }
     let isMounted = true;
     setIsLoadingRank(true);
-    fetchPlayerRankStanding(profile.accountId)
+    fetchPlayerRankStanding(profile.accountId, latestLocalRankedMatch)
       .then((data) => {
         if (isMounted) {
-          setRankStanding(data);
+          setApiStanding(data);
         }
       })
       .catch((err) => {
@@ -77,18 +212,76 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [profile?.accountId]);
+  }, [profile?.accountId, latestLocalRankedMatch?.id, latestLocalRankedMatch?.rankedProgress]);
+
+  // Effective rank standing: prioritize local match data (fallback to immediate local standing if API is loading)
+  const rankStanding = useMemo(() => {
+    if (apiStanding) return apiStanding;
+    if (latestLocalRankedMatch) {
+      return buildRankStandingFromLocalMatch(latestLocalRankedMatch, []);
+    }
+    return null;
+  }, [apiStanding, latestLocalRankedMatch]);
+
+  // Incomplete match syncing & replay recovery states
+  const [syncingMatchId, setSyncingMatchId] = useState<number | null>(null);
+  const [waitNoticeMatchId, setWaitNoticeMatchId] = useState<number | null>(null);
+  const [selectedRecoveryMatch, setSelectedRecoveryMatch] = useState<Match | null>(null);
 
   // Filter states
   const [heroFilter, setHeroFilter] = useState<number | 'all'>('all');
   const [outcomeFilter, setOutcomeFilter] = useState<MatchResult | 'all'>('all');
   const [sideFilter, setSideFilter] = useState<Side | 'all'>('all');
+  const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'ranked' | 'casual'>('all');
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
+
+  // Synchronise an incomplete match
+  const handleSyncIncompleteMatch = async (m: Match) => {
+    const matchId = m.matchId || parseInt(m.id.replace(/\D/g, ''), 10);
+    if (!matchId) return;
+
+    setSyncingMatchId(matchId);
+    const matchTimestamp = new Date(m.date).getTime();
+    const elapsedMs = Date.now() - matchTimestamp;
+    const isOlderThan5h = elapsedMs >= 5 * 60 * 60 * 1000;
+
+    try {
+      const result = await fetchSingleMatchResultById(matchId, profile?.accountId || 0);
+      if (result.success && result.match) {
+        await persistMatch(result.match);
+        updateQueuedMatchStatus(matchId, 'synced');
+        onMatchImported?.(result.match);
+        setSyncingMatchId(null);
+        return;
+      }
+
+      // API failed or match is not indexed yet
+      if (isOlderThan5h) {
+        setSelectedRecoveryMatch(m);
+      } else {
+        setWaitNoticeMatchId(matchId);
+        setTimeout(() => {
+          setWaitNoticeMatchId((prev) => (prev === matchId ? null : prev));
+        }, 6000);
+      }
+    } catch (err) {
+      if (isOlderThan5h) {
+        setSelectedRecoveryMatch(m);
+      } else {
+        setWaitNoticeMatchId(matchId);
+        setTimeout(() => {
+          setWaitNoticeMatchId((prev) => (prev === matchId ? null : prev));
+        }, 6000);
+      }
+    } finally {
+      setSyncingMatchId(null);
+    }
+  };
 
   // Distinct heroes that the user has played in history
   const playedHeroIds = useMemo(() => {
     const ids = new Set<number>();
-    matches.forEach((m) => ids.add(m.myHeroId));
+    matches.filter((m) => !m.isIncomplete).forEach((m) => ids.add(m.myHeroId));
     return Array.from(ids).sort((a, b) => {
       const nameA = getHeroById(a)?.name || '';
       const nameB = getHeroById(b)?.name || '';
@@ -100,6 +293,15 @@ export const HistoryList: React.FC<HistoryListProps> = ({
   const filteredMatches = useMemo(() => {
     return matches
       .filter((match) => {
+        // Incomplete matches handling in filters
+        if (match.isIncomplete) {
+          if (outcomeFilter !== 'all') return false;
+          if (sideFilter !== 'all') return false;
+          if (heroFilter !== 'all' && match.myHeroId !== 0 && match.myHeroId !== heroFilter) return false;
+          if (matchTypeFilter === 'casual') return false;
+          return true;
+        }
+
         // Outcome filter
         if (outcomeFilter !== 'all' && match.result !== outcomeFilter) {
           return false;
@@ -115,15 +317,30 @@ export const HistoryList: React.FC<HistoryListProps> = ({
           return false;
         }
 
+        // Match type filter (Ranked vs Casual)
+        if (matchTypeFilter === 'ranked') {
+          const isRanked =
+            (match.rankedRank !== null && match.rankedRank !== undefined && match.rankedRank > 0) ||
+            (match.rankedBadge !== null && match.rankedBadge !== undefined && match.rankedBadge > 0) ||
+            (match.rankedDelta !== null && match.rankedDelta !== undefined);
+          if (!isRanked) return false;
+        } else if (matchTypeFilter === 'casual') {
+          const isRanked =
+            (match.rankedRank !== null && match.rankedRank !== undefined && match.rankedRank > 0) ||
+            (match.rankedBadge !== null && match.rankedBadge !== undefined && match.rankedBadge > 0) ||
+            (match.rankedDelta !== null && match.rankedDelta !== undefined);
+          if (isRanked) return false;
+        }
+
         return true;
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [matches, heroFilter, outcomeFilter, sideFilter]);
+  }, [matches, heroFilter, outcomeFilter, sideFilter, matchTypeFilter]);
 
   // Filtered stats
-  const filteredWins = filteredMatches.filter((m) => m.result === 'win').length;
-  const filteredLosses = filteredMatches.filter((m) => m.result === 'loss').length;
-  const filteredCancelled = filteredMatches.filter((m) => m.result === 'cancel').length;
+  const filteredWins = filteredMatches.filter((m) => !m.isIncomplete && m.result === 'win').length;
+  const filteredLosses = filteredMatches.filter((m) => !m.isIncomplete && m.result === 'loss').length;
+  const filteredCancelled = filteredMatches.filter((m) => !m.isIncomplete && m.result === 'cancel').length;
   const filteredDecided = filteredWins + filteredLosses;
   const filteredWinRate =
     filteredDecided > 0 ? Math.round((filteredWins / filteredDecided) * 100) : 0;
@@ -132,11 +349,12 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     setHeroFilter('all');
     setOutcomeFilter('all');
     setSideFilter('all');
+    setMatchTypeFilter('all');
     onHeroFilterChange?.(null);
   };
 
   const hasActiveFilters =
-    heroFilter !== 'all' || outcomeFilter !== 'all' || sideFilter !== 'all';
+    heroFilter !== 'all' || outcomeFilter !== 'all' || sideFilter !== 'all' || matchTypeFilter !== 'all';
 
   const toggleExpand = (id: string) => {
     setExpandedMatchId((prev) => (prev === id ? null : id));
@@ -204,10 +422,13 @@ export const HistoryList: React.FC<HistoryListProps> = ({
               {/* Subrank progress bar */}
               {rankStanding.progressMax > 0 && (
                 <div className="flex flex-col gap-1 mt-1 w-48 sm:w-56">
-                  <div className="flex items-center justify-between text-[10px] font-mono">
+                  <div
+                    className="flex items-center justify-between text-[10px] font-mono"
+                    title={rankStanding.flatProgress !== undefined ? `${rankStanding.flatProgress.toLocaleString()} ladder points` : undefined}
+                  >
                     <span className="text-deadlock-muted">Progress</span>
                     <span className="text-deadlock-accent font-bold">
-                      {rankStanding.progress.toLocaleString()} / {rankStanding.progressMax.toLocaleString()}
+                      {rankStanding.progress.toLocaleString()} / {rankStanding.progressMax.toLocaleString()} pts
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-deadlock-dark/80 overflow-hidden border border-deadlock-border/40">
@@ -425,8 +646,8 @@ export const HistoryList: React.FC<HistoryListProps> = ({
           </div>
         </div>
 
-        {/* Outcome and Patron Faction Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-deadlock-border/40">
+        {/* Outcome, Patron Faction, and Match Mode Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-deadlock-border/40">
           {/* Outcome Filter */}
           <div className="flex items-center gap-2">
             <span className="text-xs text-deadlock-muted font-medium shrink-0">Outcome:</span>
@@ -453,6 +674,20 @@ export const HistoryList: React.FC<HistoryListProps> = ({
               <option value="all">Both Patrons</option>
               <option value="hidden_king">{SIDE_LABELS.hidden_king}</option>
               <option value="archmother">{SIDE_LABELS.archmother}</option>
+            </select>
+          </div>
+
+          {/* Mode Filter */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-deadlock-muted font-medium shrink-0">Mode:</span>
+            <select
+              value={matchTypeFilter}
+              onChange={(e) => setMatchTypeFilter(e.target.value as 'all' | 'ranked' | 'casual')}
+              className="w-full bg-deadlock-dark border border-deadlock-border rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-deadlock-muted transition-colors"
+            >
+              <option value="all">All Match Modes</option>
+              <option value="ranked">Ranked Matches Only</option>
+              <option value="casual">Casual / Unranked Only</option>
             </select>
           </div>
         </div>
@@ -491,13 +726,19 @@ export const HistoryList: React.FC<HistoryListProps> = ({
               className={`p-3 rounded-xl border flex items-center justify-between text-xs font-semibold animate-fadeIn ${
                 highlightedStreakType === 'win'
                   ? 'bg-amber-500/10 border-amber-500/40 text-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.15)]'
-                  : 'bg-red-500/10 border-red-500/40 text-red-300 shadow-[0_0_20px_rgba(239,68,68,0.15)]'
+                  : highlightedStreakType === 'loss'
+                  ? 'bg-red-500/10 border-red-500/40 text-red-300 shadow-[0_0_20px_rgba(239,68,68,0.15)]'
+                  : 'bg-amber-500/15 border-amber-500/50 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.2)]'
               }`}
             >
               <div className="flex items-center gap-2">
                 <Flame className="w-4 h-4 text-amber-400" />
                 <span>
-                  Highlighting {highlightedStreakType === 'win' ? 'Best Win Streak' : 'Worst Lose Streak'} ({highlightedMatchIds.length} matches)
+                  {highlightedStreakType === 'win'
+                    ? `Highlighting Best Win Streak (${highlightedMatchIds.length} matches)`
+                    : highlightedStreakType === 'loss'
+                    ? `Highlighting Worst Lose Streak (${highlightedMatchIds.length} matches)`
+                    : `Focusing Match #${highlightedMatchIds[0].replace(/\D/g, '')}`}
                 </span>
               </div>
               <button
@@ -515,7 +756,6 @@ export const HistoryList: React.FC<HistoryListProps> = ({
             const enemySide: Side = m.side === 'hidden_king' ? 'archmother' : 'hidden_king';
             const isExpanded = expandedMatchId === m.id;
             const myHero = getHeroById(m.myHeroId);
-
             const dateObj = new Date(m.date);
             const dateStr = dateObj.toLocaleDateString([], {
               month: 'short',
@@ -526,6 +766,94 @@ export const HistoryList: React.FC<HistoryListProps> = ({
               hour: '2-digit',
               minute: '2-digit',
             });
+
+            if (m.isIncomplete) {
+              const currentMatchId = m.matchId || parseInt(m.id.replace(/\D/g, ''), 10) || 0;
+              const isSyncing = syncingMatchId === currentMatchId;
+              const hasWaitNotice = waitNoticeMatchId === currentMatchId;
+
+              return (
+                <div
+                  key={m.id}
+                  id={`match-${m.id}`}
+                  className={`steam-glass rounded-xl overflow-hidden relative group border transition-all duration-200 shadow-md ${
+                    isStreakMatch
+                      ? 'border-amber-400 ring-2 ring-amber-400/80 bg-amber-950/30 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
+                      : 'border-dashed border-amber-500/50 hover:border-amber-400 bg-amber-950/10'
+                  }`}
+                >
+                  {/* Blurred background preview - same blur as AnalyticsView: opacity-40 blur-[1px] */}
+                  <div className="p-3.5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 opacity-40 blur-[1px] select-none pointer-events-none transition-all duration-200">
+                    <div className="flex items-center gap-3.5 min-w-[230px]">
+                      <div className="flex items-center justify-center w-11 h-11 rounded-full border-2 border-amber-500/40 bg-amber-500/20 text-amber-300">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-black uppercase text-amber-400">Match #{currentMatchId}</span>
+                        <span className="text-[11px] text-gray-300">{dateStr} at {timeStr}</span>
+                        <span className="text-xs font-semibold text-gray-200">
+                          Played: <strong className="text-deadlock-steam">{myHero?.name || 'Unknown'}</strong>
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <span className="text-xs font-mono text-gray-400">Synchronization required</span>
+                    </div>
+                  </div>
+
+                  {/* Hover / Incomplete overlay - visible only on hover or when syncing/notice active */}
+                  <div
+                    className={`absolute inset-0 z-10 flex flex-col sm:flex-row items-center justify-between px-5 py-3.5 bg-black/80 backdrop-blur-sm gap-3 transition-opacity duration-200 ${
+                      isSyncing || hasWaitNotice
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
+                        <span className="text-xs font-bold text-amber-300 uppercase tracking-wider font-mono">
+                          Incomplete Match #{currentMatchId}
+                        </span>
+                        <span className="text-[10px] text-amber-200/70 font-mono">
+                          ({formatDurationDHM(new Date(m.date).getTime())} ago)
+                        </span>
+                      </div>
+                      {hasWaitNotice ? (
+                        <span className="text-[11px] text-amber-200 font-semibold animate-fadeIn bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 rounded">
+                          ⏳ Valve API data is not ready yet. Please wait a bit before trying again.
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-gray-300 leading-tight">
+                          Match data not yet indexed by Valve API. Click to synchronize.
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSyncIncompleteMatch(m)}
+                      disabled={isSyncing}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-black text-xs shadow-lg shadow-amber-950/50 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {isSyncing ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
+                          <span>Syncing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 text-black" />
+                          <span>Synchronize</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            const lanedDuos = getLanedTeamDuos(m);
 
             return (
               <div
@@ -540,9 +868,9 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 }`}
               >
                 {/* Main Card Row */}
-                <div className="p-3.5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                <div className="p-3.5 flex flex-row items-center justify-between gap-4 overflow-x-auto min-w-0">
                   {/* Left: Result Talisman Seal + Date + Played Hero Summary */}
-                  <div className="flex items-center gap-3.5 min-w-[230px]">
+                  <div className="flex items-center gap-3.5 shrink-0">
                     <div
                       className={`flex items-center justify-center w-11 h-11 rounded-full shadow-lg shrink-0 border-2 transition-transform group-hover:scale-105 ${
                         m.result === 'win'
@@ -585,15 +913,19 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                             ★ Streak
                           </span>
                         )}
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                            m.side === 'hidden_king'
-                              ? 'bg-deadlock-hidden-king/20 text-deadlock-hidden-king border border-deadlock-hidden-king/40'
-                              : 'bg-deadlock-archmother/20 text-deadlock-archmother border border-deadlock-archmother/40'
-                          }`}
-                        >
-                          {SIDE_LABELS[m.side]}
-                        </span>
+                        {m.laneOutcome && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                              m.laneOutcome === 'won'
+                                ? 'bg-deadlock-win/15 border-deadlock-win/40 text-deadlock-win'
+                                : m.laneOutcome === 'lost'
+                                ? 'bg-deadlock-loss/15 border-deadlock-loss/40 text-deadlock-loss'
+                                : 'bg-yellow-500/15 border-yellow-500/40 text-yellow-300'
+                            }`}
+                          >
+                            {LANE_OUTCOME_LABELS[m.laneOutcome]}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 text-[11px] text-gray-200 mt-0.5 flex-wrap">
@@ -608,85 +940,101 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                           </span>
                         )}
                       </div>
-
-                      <span className="text-xs font-semibold text-gray-200 mt-0.5">
-                        Played: <strong className="text-deadlock-steam">{myHero?.name || 'Unknown'}</strong>
-                      </span>
-
-                      {/* Lane Badge (if tracked) */}
-                      {m.lane && (
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                              m.lane === 'yellow'
-                                ? 'bg-yellow-500/15 border-yellow-500/40 text-yellow-300'
-                                : m.lane === 'blue'
-                                ? 'bg-blue-500/15 border-blue-500/40 text-blue-300'
-                                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                            }`}
-                          >
-                            {LANE_LABELS[m.lane]}
-                          </span>
-                          {m.laneOutcome && (
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                m.laneOutcome === 'won'
-                                  ? 'bg-deadlock-win/15 border-deadlock-win/40 text-deadlock-win'
-                                  : m.laneOutcome === 'lost'
-                                  ? 'bg-deadlock-loss/15 border-deadlock-loss/40 text-deadlock-loss'
-                                  : 'bg-yellow-500/15 border-yellow-500/40 text-yellow-300'
-                              }`}
-                            >
-                              {LANE_OUTCOME_LABELS[m.laneOutcome]}
-                            </span>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </div>
-
-                  {/* Middle: 6v6 Team Draft Visuals */}
-                  <div className="flex-1 flex flex-wrap items-center justify-center gap-3">
+                  {/* Middle: 6v6 Team Draft Visuals (Grouped by Lane: Yellow ➔ Blue ➔ Green) */}
+                  <div className="flex-1 flex items-center justify-center gap-3 shrink-0 flex-nowrap min-w-0">
                     {/* Your Team */}
-                    <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-deadlock-dark/70 border border-deadlock-border/50">
-                      {/* My Hero (Highlighted) */}
-                      <div title={`Your Hero: ${myHero?.name}`}>
-                        <HeroAvatar
-                          heroId={m.myHeroId}
-                          size="sm"
-                          accentColor={m.side}
-                          isHighlighted={true}
-                        />
-                      </div>
-                      <span className="w-px h-6 bg-deadlock-border/70 mx-0.5" />
-                      {/* Allies */}
-                      {m.allies.map((allyId, idx) => {
-                        const ally = getHeroById(allyId);
+                    <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-deadlock-dark/70 border border-deadlock-border/50 shrink-0">
+                      {lanedDuos.yourTeam.map((duo, duoIdx) => {
+                        const isMyLane = duo.lane === m.lane;
                         return (
-                          <div key={idx} title={`Ally: ${ally?.name}`}>
-                            <HeroAvatar heroId={allyId} size="xs" accentColor={m.side} />
-                          </div>
+                          <React.Fragment key={duo.lane}>
+                            <div
+                              className={`flex items-center gap-1 px-1 py-0.5 rounded-md transition-colors ${
+                                isMyLane
+                                  ? 'bg-deadlock-panel/60 border border-deadlock-border/80 shadow-sm'
+                                  : ''
+                              }`}
+                              title={`${LANE_LABELS[duo.lane]}${isMyLane ? ' (Your Lane)' : ''}`}
+                            >
+                              {duo.heroes.map((heroId, heroIdx) => {
+                                const isUser = heroId === m.myHeroId;
+                                const isPartner = heroId === m.laneAllyId;
+                                const heroData = getHeroById(heroId);
+                                return (
+                                  <div
+                                    key={`${heroId}-${heroIdx}`}
+                                    title={
+                                      isUser
+                                        ? `Your Hero: ${heroData?.name || 'Unknown'} (${LANE_LABELS[duo.lane]})`
+                                        : isPartner
+                                        ? `Lane Partner: ${heroData?.name || 'Unknown'} (${LANE_LABELS[duo.lane]})`
+                                        : `Ally: ${heroData?.name || 'Unknown'} (${LANE_LABELS[duo.lane]})`
+                                    }
+                                  >
+                                    <HeroAvatar
+                                      heroId={heroId}
+                                      size={isUser ? 'sm' : 'xs'}
+                                      accentColor={m.side}
+                                      isHighlighted={isUser}
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {duoIdx < 2 && (
+                              <span className="w-px h-5 bg-deadlock-border/40" />
+                            )}
+                          </React.Fragment>
                         );
                       })}
                     </div>
 
-                    <span className="text-xs font-bold font-mono text-deadlock-muted px-1">VS</span>
+                    <span className="text-xs font-bold font-mono text-deadlock-muted px-1 shrink-0">VS</span>
 
                     {/* Enemy Team */}
-                    <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-deadlock-dark/70 border border-deadlock-border/50">
-                      {m.enemies.map((enemyId, idx) => {
-                        const enemy = getHeroById(enemyId);
+                    <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-deadlock-dark/70 border border-deadlock-border/50 shrink-0">
+                      {lanedDuos.enemyTeam.map((duo, duoIdx) => {
+                        const isOpponentLane = duo.lane === m.lane;
                         return (
-                          <div key={idx} title={`Enemy: ${enemy?.name}`}>
-                            <HeroAvatar heroId={enemyId} size="xs" accentColor={enemySide} />
-                          </div>
+                          <React.Fragment key={duo.lane}>
+                            <div
+                              className={`flex items-center gap-1 px-1 py-0.5 rounded-md transition-colors ${
+                                isOpponentLane
+                                  ? 'bg-deadlock-panel/60 border border-deadlock-border/80 shadow-sm'
+                                  : ''
+                              }`}
+                              title={`${LANE_LABELS[duo.lane]}${isOpponentLane ? ' (Opponents in Your Lane)' : ''}`}
+                            >
+                              {duo.heroes.map((enemyId, heroIdx) => {
+                                const enemy = getHeroById(enemyId);
+                                const isDirectOpponent = m.laneOpponents?.includes(enemyId);
+                                return (
+                                  <div
+                                    key={`${enemyId}-${heroIdx}`}
+                                    title={
+                                      isDirectOpponent
+                                        ? `Direct Opponent: ${enemy?.name || 'Unknown'} (${LANE_LABELS[duo.lane]})`
+                                        : `Enemy: ${enemy?.name || 'Unknown'} (${LANE_LABELS[duo.lane]})`
+                                    }
+                                  >
+                                    <HeroAvatar heroId={enemyId} size="xs" accentColor={enemySide} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {duoIdx < 2 && (
+                              <span className="w-px h-5 bg-deadlock-border/40" />
+                            )}
+                          </React.Fragment>
                         );
                       })}
                     </div>
                   </div>
 
                   {/* Right: Actions (Details, Edit, Delete) */}
-                  <div className="flex items-center gap-1.5 self-end lg:self-center">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {/* Details Toggle */}
                     <button
                       type="button"
@@ -744,7 +1092,6 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     ) : (
                       <span className="text-deadlock-muted italic">No notes recorded for this match.</span>
                     )}
-
                     {/* Lane Details (Issue #11) */}
                     {m.lane && (
                       <div className="bg-deadlock-panel/80 p-3 rounded-lg border border-deadlock-border/50 flex flex-col gap-2">
@@ -845,6 +1192,19 @@ export const HistoryList: React.FC<HistoryListProps> = ({
           })}
         </div>
       )}
+
+      {/* Replay Recovery Modal for incomplete matches > 5h */}
+      <ReplayRecoveryModal
+        isOpen={Boolean(selectedRecoveryMatch)}
+        onClose={() => setSelectedRecoveryMatch(null)}
+        match={selectedRecoveryMatch}
+        accountId={profile?.accountId || 0}
+        allMatches={matches}
+        onMatchImported={(imported) => {
+          onMatchImported?.(imported);
+          setSelectedRecoveryMatch(null);
+        }}
+      />
     </div>
   );
 };

@@ -4,11 +4,13 @@ import { HistoryList } from './components/HistoryList';
 import { AnalyticsView } from './components/AnalyticsView';
 import { DraftAssistantView } from './components/DraftAssistantView';
 import { ProfileConnectModal } from './components/ProfileConnectModal';
-import { GameLogMonitor } from './components/GameLogMonitor';
+import { LogDashboardView } from './components/LogDashboardView';
 import { AppHeader, AppTab } from './components/AppHeader';
 import { ImportMatchByIdModal } from './components/ImportMatchByIdModal';
 import { useProfileSync } from './hooks/useProfileSync';
 import { useDeadlockGameState } from './hooks/useDeadlockGameState';
+import { PlayerGameState } from './services/logWatcher';
+import { loadUserSettings } from './services/userSettings';
 import {
   fetchAllMatches,
   removeMatch,
@@ -16,6 +18,12 @@ import {
   exportMatchesJson,
   importMatchesJson,
 } from './services/storage';
+import {
+  addMatchToQueue,
+  subscribeToMatchQueue,
+  removeMatchFromQueue,
+  QueuedMatch,
+} from './services/matchQueue';
 import { Match } from './types/match';
 import { calculateHeroPerformance } from './services/analytics';
 import { getHeroById } from './data/heroes';
@@ -30,6 +38,7 @@ export const App: React.FC = () => {
   const [previewHeroId, setPreviewHeroId] = useState<number | null>(null);
   const [highlightedMatchIds, setHighlightedMatchIds] = useState<string[] | null>(null);
   const [highlightedStreakType, setHighlightedStreakType] = useState<'win' | 'loss' | null>(null);
+  const [matchQueue, setMatchQueue] = useState<QueuedMatch[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleNavigateToStreak = (matchIds: string[], type: 'win' | 'loss') => {
@@ -37,6 +46,13 @@ export const App: React.FC = () => {
     setHighlightedStreakType(type);
     setActiveTab('history');
   };
+
+  useEffect(() => {
+    const unsub = subscribeToMatchQueue((queue) => {
+      setMatchQueue(queue);
+    });
+    return () => unsub();
+  }, []);
 
   const {
     profile,
@@ -75,12 +91,38 @@ export const App: React.FC = () => {
     loadMatches();
   }, []);
 
+  // Automatically switch to Draft Assistant view when game enters draft / selection phase
+  const prevGameStateRef = useRef<PlayerGameState | null>(null);
+  useEffect(() => {
+    const prevState = prevGameStateRef.current;
+    const currentState = gameContext.state;
+    prevGameStateRef.current = currentState;
+
+    const settings = loadUserSettings();
+    if (settings.autoNavigateToDraft && currentState === 'draft' && prevState !== 'draft') {
+      setActiveTab('assistant');
+    }
+  }, [gameContext.state]);
+
   // Automatically record active matchId from live game logs into tracked pending list
   useEffect(() => {
     if (gameContext.matchId && gameContext.matchId > 100000) {
-      saveTrackedPendingMatch(gameContext.matchId);
+      saveTrackedPendingMatch(
+        gameContext.matchId,
+        Date.now(),
+        gameContext.myHeroId,
+        gameContext.myHeroName,
+        'log'
+      );
+      addMatchToQueue(
+        gameContext.matchId,
+        Date.now(),
+        gameContext.myHeroId,
+        gameContext.myHeroName,
+        'log'
+      );
     }
-  }, [gameContext.matchId]);
+  }, [gameContext.matchId, gameContext.myHeroId, gameContext.myHeroName]);
 
   const handleMatchSaved = (savedMatch: Match) => {
     setMatches((prev) => {
@@ -112,6 +154,14 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteMatch = async (id: string) => {
+    if (id.startsWith('queue_')) {
+      const matchId = parseInt(id.replace('queue_', ''), 10);
+      if (!isNaN(matchId)) {
+        removeMatchFromQueue(matchId);
+      }
+      return;
+    }
+
     const success = await removeMatch(id);
     if (success) {
       setMatches((prev) => prev.filter((m) => m.id !== id));
@@ -197,6 +247,37 @@ export const App: React.FC = () => {
     return '/heroes/backgrounds/celeste_bg.webp';
   }, [previewHeroId, gameContext.myHeroId, matches]);
 
+  // Combines persisted matches with unsynced queued matches (marked as incomplete)
+  const allHistoryMatches = useMemo(() => {
+    const unsyncedQueued = matchQueue.filter(
+      (q) =>
+        q.status !== 'synced' &&
+        !matches.some(
+          (m) =>
+            m.matchId === q.matchId ||
+            m.id === String(q.matchId) ||
+            m.id === `dem_${q.matchId}`
+        )
+    );
+
+    const placeholders: Match[] = unsyncedQueued.map((q) => ({
+      id: `pending_${q.matchId}`,
+      matchId: q.matchId,
+      date: new Date(q.detectedAt).toISOString(),
+      side: 'hidden_king',
+      myHeroId: q.heroId || 0,
+      allies: [],
+      enemies: [],
+      result: 'cancel',
+      isIncomplete: true,
+      queuedMatch: q,
+    }));
+
+    return [...matches, ...placeholders].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+  }, [matches, matchQueue]);
+
   return (
     <div className="min-h-screen bg-deadlock-dark text-deadlock-steam flex flex-col relative">
       {/* Dynamic hero background — Full-size theatrical hero wallpaper */}
@@ -245,9 +326,9 @@ export const App: React.FC = () => {
         isSyncing={isSyncing}
         cooldownRemaining={cooldownRemaining}
         onSync={() => handleSyncMatches(matches, setMatches)}
-        onOpenAddMatch={() => {
+        onOpenLogDashboard={() => {
           setEditingMatch(null);
-          setActiveTab('log_match');
+          setActiveTab('logs');
         }}
         onOpenImportById={() => {
           setImportMatchIdInput('');
@@ -296,16 +377,25 @@ export const App: React.FC = () => {
       {/* Main Container */}
       <main className="flex-1 w-full max-w-6xl xl:max-w-7xl 2xl:max-w-[1680px] mx-auto p-6 2xl:p-8 flex flex-col gap-6 relative z-10 transition-all duration-300">
         {activeTab === 'log_match' && (
-          <MatchForm
-            key={editingMatch ? editingMatch.id : 'new_match'}
-            editingMatch={editingMatch}
-            onMatchSaved={handleMatchSaved}
-            onCancel={editingMatch ? handleCancelEdit : undefined}
-          />
+          editingMatch ? (
+            <MatchForm
+              key={editingMatch.id}
+              editingMatch={editingMatch}
+              onMatchSaved={handleMatchSaved}
+              onCancel={handleCancelEdit}
+            />
+          ) : (
+            <LogDashboardView
+              profile={profile}
+              gameContext={gameContext}
+              matches={matches}
+              onMatchesUpdated={setMatches}
+            />
+          )
         )}
         {activeTab === 'history' && (
           <HistoryList
-            matches={matches}
+            matches={allHistoryMatches}
             profile={profile}
             onEditMatch={handleEditMatch}
             onDeleteMatch={handleDeleteMatch}
@@ -316,6 +406,12 @@ export const App: React.FC = () => {
               setHighlightedMatchIds(null);
               setHighlightedStreakType(null);
             }}
+            onMatchImported={(imported) => {
+              handleMatchSaved(imported);
+              if (imported.matchId) {
+                removeMatchFromQueue(imported.matchId);
+              }
+            }}
           />
         )}
         {activeTab === 'analytics' && (
@@ -325,11 +421,16 @@ export const App: React.FC = () => {
             onNavigateToStreak={handleNavigateToStreak}
           />
         )}
-        {activeTab === 'assistant' && (
+        <div className={activeTab === 'assistant' ? 'contents' : 'hidden'}>
           <DraftAssistantView matches={matches} gameContext={gameContext} />
-        )}
+        </div>
         {activeTab === 'logs' && (
-          <GameLogMonitor />
+          <LogDashboardView
+            profile={profile}
+            gameContext={gameContext}
+            matches={matches}
+            onMatchesUpdated={setMatches}
+          />
         )}
       </main>
 
@@ -350,7 +451,16 @@ export const App: React.FC = () => {
         onMatchIdInputChange={setImportMatchIdInput}
         isImporting={isImportingById}
         error={importByIdError}
-        onSubmit={() => handleImportMatchById(importMatchIdInput, setMatches)}
+        onSubmit={async (customDateMs) => {
+          const rawId = importMatchIdInput.trim();
+          const targetMatchId = parseInt(rawId, 10);
+          const res = await handleImportMatchById(rawId, setMatches, customDateMs);
+          if (res?.added) {
+            setActiveTab('history');
+            const targetId = res.importedMatch ? res.importedMatch.id : `pending_${targetMatchId}`;
+            setHighlightedMatchIds([targetId]);
+          }
+        }}
       />
     </div>
   );
