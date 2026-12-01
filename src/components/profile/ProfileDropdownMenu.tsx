@@ -6,16 +6,12 @@ import {
   Download,
   Upload,
   RefreshCw,
-  Terminal,
   ChevronDown,
   LogOut,
   FolderSync,
   Search,
-  Cloud,
 } from 'lucide-react';
-import { syncMatchesWithCloud } from '../../services/storage/storage';
-import { useToast } from '../Toast';
-import { useMatchStore } from '../../stores/useMatchStore';
+import { useDevAuthorization } from '../../services/devSecurity';
 
 interface ProfileDropdownMenuProps {
   profile: ConnectedProfile;
@@ -41,7 +37,7 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const setImportByIdModalOpen = useUIStore((s) => s.setImportByIdModalOpen);
   const setProfileModalOpen = useUIStore((s) => s.setProfileModalOpen);
-  const toast = useToast();
+  const isDev = useDevAuthorization();
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -59,7 +55,7 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
   }, [isOpen]);
 
   return (
-    <div className="flex items-center gap-2 bg-deadlock-dark p-1 rounded-lg border border-deadlock-border relative">
+    <div className="flex items-center gap-2 bg-deadlock-dark p-1 rounded-lg border border-deadlock-border relative z-50">
       {/* Profile Pill Dropdown Trigger */}
       <div ref={menuRef} className="relative">
         <button
@@ -87,7 +83,7 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
 
         {/* Profile Dropdown Menu */}
         {isOpen && (
-          <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-deadlock-panel steam-card border border-deadlock-border shadow-2xl py-1.5 z-50 flex flex-col text-xs animate-fadeIn">
+          <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-deadlock-panel border border-deadlock-border/80 shadow-[0_12px_36px_rgba(0,0,0,0.9)] py-1.5 z-50 flex flex-col text-xs animate-fadeIn">
             {/* Header in dropdown */}
             <div className="px-3 py-2 border-b border-deadlock-border/60 flex flex-col">
               <span className="text-[11px] font-bold text-deadlock-steam truncate">
@@ -98,18 +94,20 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
               </span>
             </div>
 
-            {/* Log Dashboard Option */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('logs');
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Activity className="w-4 h-4 text-deadlock-accent shrink-0" />
-              <span>Log Dashboard</span>
-            </button>
+            {/* Log Dashboard & Console Option */}
+            {isDev && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('logs');
+                  setIsOpen(false);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
+              >
+                <Activity className="w-4 h-4 text-deadlock-accent shrink-0" />
+                <span>Log Dashboard & Console</span>
+              </button>
+            )}
 
             {/* Import Match by ID */}
             <button
@@ -124,19 +122,6 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
               <span>Import Match by ID</span>
             </button>
 
-            {/* Debug Console Option */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('logs');
-                setIsOpen(false);
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-deadlock-steam transition-colors text-left"
-            >
-              <Terminal className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Debug Console</span>
-            </button>
-
             {/* Switch Account */}
             <button
               type="button"
@@ -148,29 +133,6 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
             >
               <FolderSync className="w-4 h-4 text-blue-400 shrink-0" />
               <span>Switch Profile</span>
-            </button>
-
-            {/* Sync to Supabase Cloud */}
-            <button
-              type="button"
-              onClick={async () => {
-                setIsOpen(false);
-                try {
-                  const res = await syncMatchesWithCloud(profile.accountId, profile);
-                  if (res.success) {
-                    toast.success(res.message);
-                    await useMatchStore.getState().loadMatches(profile.accountId);
-                  } else {
-                    toast.error(res.message);
-                  }
-                } catch (err: any) {
-                  toast.error(err?.message || 'Cloud Sync failed');
-                }
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 text-gray-200 hover:bg-deadlock-card/60 hover:text-[#3ecf8e] transition-colors text-left"
-            >
-              <Cloud className="w-4 h-4 text-[#3ecf8e] shrink-0" />
-              <span>Sync with Supabase Cloud</span>
             </button>
 
             <div className="h-px bg-deadlock-border/60 my-1" />
@@ -226,12 +188,21 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
         type="button"
         onClick={onSync}
         disabled={isSyncing || cooldownRemaining > 0}
-        className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${
+        aria-label={
+          isSyncing
+            ? 'Syncing matches...'
+            : cooldownRemaining > 0
+            ? `Cooldown active (${Math.floor(cooldownRemaining / 60)}:${String(cooldownRemaining % 60).padStart(2, '0')})`
+            : 'Refresh & sync matches'
+        }
+        className={`flex items-center justify-center gap-1.5 ${
+          cooldownRemaining > 0 ? 'px-2 py-1 min-w-[54px]' : 'w-7 h-7 p-0'
+        } rounded text-xs font-bold transition-all ${
           isSyncing
             ? 'bg-deadlock-accent/20 text-deadlock-accent cursor-not-allowed'
             : cooldownRemaining > 0
             ? 'bg-deadlock-border/40 text-deadlock-muted border border-deadlock-border/60 cursor-not-allowed'
-            : 'bg-deadlock-accent text-deadlock-steam hover:text-black hover:bg-yellow-400 shadow-sm'
+            : 'bg-deadlock-accent text-deadlock-steam hover:text-black hover:bg-yellow-400 shadow-sm cursor-pointer'
         }`}
         title={
           cooldownRemaining > 0
@@ -239,14 +210,12 @@ export const ProfileDropdownMenu: React.FC<ProfileDropdownMenuProps> = ({
             : 'Refresh & sync new ranked matches from Deadlock API'
         }
       >
-        <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-        <span className="hidden md:inline">
-          {isSyncing
-            ? 'Syncing...'
-            : cooldownRemaining > 0
-            ? `Refresh (${Math.floor(cooldownRemaining / 60)}:${String(cooldownRemaining % 60).padStart(2, '0')})`
-            : 'Refresh'}
-        </span>
+        <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+        {cooldownRemaining > 0 && (
+          <span className="font-mono text-[11px] tabular-nums leading-none">
+            {Math.floor(cooldownRemaining / 60)}:{String(cooldownRemaining % 60).padStart(2, '0')}
+          </span>
+        )}
       </button>
     </div>
   );

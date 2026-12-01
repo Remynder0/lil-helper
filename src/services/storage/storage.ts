@@ -3,6 +3,7 @@ import { Match, ConnectedProfile } from '../../types/match';
 import type { UserSettings } from './userSettings';
 import { fetchCloudMatchHistory, pushCloudMatchHistory, getCloudSyncState } from './cloudSync';
 import { isSupabaseConfigured, initializeSupabaseConfig } from './supabaseClient';
+import { isDeveloperAuthorized } from '../devSecurity';
 
 export const CURRENT_STORAGE_SCHEMA_VERSION = 2;
 const LOCAL_STORAGE_KEY = 'deadlock_matches_v1';
@@ -267,8 +268,8 @@ export async function fetchAllMatches(accountId?: number | null): Promise<Match[
     return localMatches;
   }
 
-  // 3. Combine Local + Cloud storage: Cloud takes precedence over Local in case of duplicates
-  const combined = combineMatchesWithPriority(localMatches, cloudMatches);
+  // 3. Combine Local + Cloud storage: Local takes precedence over Cloud in case of duplicates
+  const combined = combineMatchesWithPriority(cloudMatches, localMatches);
 
   // 4. Update local cache with combined list
   writeLocalMatchesCache(targetAccountId, combined).catch(console.error);
@@ -621,6 +622,15 @@ export async function syncMatchesWithCloud(
   accountId: number,
   profile?: ConnectedProfile | null
 ): Promise<{ success: boolean; count: number; message: string }> {
+  const isDev = await isDeveloperAuthorized();
+  if (!isDev) {
+    return {
+      success: false,
+      count: 0,
+      message: 'Cloud Sync is only available in authorized developer mode.',
+    };
+  }
+
   if (!isSupabaseConfigured()) {
     await initializeSupabaseConfig();
   }
@@ -637,10 +647,9 @@ export async function syncMatchesWithCloud(
     const cloud = await fetchCloudMatchHistory(accountId);
     const local = await fetchLocalMatches(accountId);
 
-    const merged = combineMatchesWithPriority(
-      local,
-      cloud.found && Array.isArray(cloud.matches) ? cloud.matches : []
-    );
+    const cloudMatches = cloud.found && Array.isArray(cloud.matches) ? cloud.matches : [];
+    // Priority order: Local > SupaCloud (Local takes precedence over Cloud)
+    const merged = combineMatchesWithPriority(cloudMatches, local);
 
     // Save locally
     await writeLocalMatchesCache(accountId, merged);
