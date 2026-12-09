@@ -169,6 +169,8 @@ src/
 │   │   └── ProfileDropdownMenu.tsx           # Profile dropdown (Settings, Cloud Sync [dev], Import Match by ID, Switch Profile)
 │   ├── settings/                             # Application preferences
 │   │   └── SettingsView.tsx                  # Centralized Settings view (Display, Draft Assistant, Game Integration, Data & Backup)
+│   ├── feedback/                             # In-app GitHub feedback
+│   │   └── FeedbackWidget.tsx                # Floating bottom-right feedback bubble & GitHub Issue modal
 │   ├── logs/                                 # Diagnostic & Logs Dashboard (developer mode only)
 │   │   ├── LogDashboardView.tsx              # Diagnostic & Logs Dashboard orchestrator
 │   │   ├── ApiTelemetryPanel.tsx             # Last 10 HTTP API requests panel
@@ -186,7 +188,7 @@ src/
 │   ├── HideoutSplashQuote.tsx                # Occult hideout splash quote overlay
 │   ├── PlayerStateBadge.tsx                  # Live game state badge (In Game / In Hideout / Disconnected)
 │   └── Toast.tsx                             # Global toast notification provider & hook
-└── test/                                     # Vitest + Testing Library unit & integration test suites (30 files)
+└── test/                                     # Vitest + Testing Library unit & integration test suites (31 files)
 ```
 
 #### Frontend Coding Standards

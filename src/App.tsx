@@ -10,6 +10,7 @@ import { AppHeader } from './components/AppHeader';
 import { HideoutSplashQuote } from './components/HideoutSplashQuote';
 import { ImportMatchByIdModal } from './components/history/ImportMatchByIdModal';
 import { DesktopDownloadBanner } from './components/DesktopDownloadBanner';
+import { FeedbackWidget } from './components/feedback/FeedbackWidget';
 import { useProfileSync } from './hooks/useProfileSync';
 import { useDeadlockGameState } from './hooks/useDeadlockGameState';
 import { PlayerGameState } from './services/logs/logWatcher';
@@ -432,6 +433,9 @@ const AppInner: React.FC = () => {
           }}
         />
       )}
+
+      {/* Floating Feedback Bubble (Desktop & Web) */}
+      <FeedbackWidget activeTab={activeTab} />
     </div>
   );
 };
