@@ -143,7 +143,7 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
         fireEvent.click(screen.getByRole('button', { name: /Send feedback or report a bug/i }));
       });
 
-      expect(screen.getByText(/Desktop \(Tauri\) · #assistant/i)).toBeDefined();
+      expect(screen.getByText(/Desktop · #assistant/i)).toBeDefined();
 
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Improvement/i }));
@@ -156,7 +156,7 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
       });
 
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Submit to GitHub/i }));
+        fireEvent.click(screen.getByRole('button', { name: /^Submit$/i }));
       });
 
       expect(screen.getAllByText(/GitHub Issue #77 created/i).length).toBeGreaterThanOrEqual(1);
@@ -195,7 +195,7 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
       });
 
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Submit to GitHub/i }));
+        fireEvent.click(screen.getByRole('button', { name: /^Submit$/i }));
       });
 
       expect(openMock).toHaveBeenCalledWith(
@@ -266,7 +266,7 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
       });
 
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Submit to GitHub/i }));
+        fireEvent.click(screen.getByRole('button', { name: /^Submit$/i }));
       });
 
       const postedBody = JSON.parse(fetchMock.mock.calls[0][1].body as string);

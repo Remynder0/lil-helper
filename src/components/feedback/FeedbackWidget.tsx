@@ -93,16 +93,6 @@ export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({ activeTab }) => 
   const selectedCategoryMeta =
     CATEGORIES.find((c) => c.id === category) || CATEGORIES[0];
   const contextPreview = collectFeedbackContext(activeTab);
-  const logsSnapshot = isOpen ? collectDiagnosticLogs() : null;
-
-  const resetForm = () => {
-    setTitle('');
-    setDescription('');
-    setIncludeLogs(false);
-    setWebsite('');
-    setCreatedIssue(null);
-    setFallbackNotice(null);
-  };
 
   const handleClose = () => {
     setIsOpen(false);

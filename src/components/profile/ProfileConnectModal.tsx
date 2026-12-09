@@ -33,6 +33,8 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
   const [cloudSyncMessage, setCloudSyncMessage] = useState<string | null>(null);
   const isDev = useDevAuthorization();
   const isDesktop = isTauriEnvironment();
+  // Desktop Steam OpenID polling relies on local dev server; disable in packaged production builds until deep-link auth is added
+  const canUseSteamOAuth = isDesktop && Boolean((import.meta as any).env?.DEV);
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -319,8 +321,8 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
             </div>
           )}
 
-          {/* Steam Login Button & Divider (Desktop only; Web supports account lookup only) */}
-          {isDesktop && (
+          {/* Steam Login Button & Divider (Desktop dev only; production & Web use direct Steam search/lookup) */}
+          {canUseSteamOAuth && (
             <>
               <div className="flex flex-col gap-2">
                 <button

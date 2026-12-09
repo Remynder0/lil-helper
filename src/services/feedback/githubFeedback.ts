@@ -86,6 +86,7 @@ export interface FeedbackSubmitResult {
 }
 
 const DEFAULT_GITHUB_REPO = 'Remynder0/lil-helper';
+const DEFAULT_PUBLIC_APP_URL = 'https://lil-helper.vercel.app';
 
 const CATEGORY_GITHUB_META: Record<FeedbackCategory, { label: string; prefix: string }> = {
   bug: { label: 'bug', prefix: '[Bug]' },
@@ -243,15 +244,19 @@ export function buildPrefilledGitHubIssueUrl(payload: FeedbackPayload): string {
 
 function getCandidateEndpoints(): string[] {
   const endpoints: string[] = [];
-  const publicBase = (import.meta as any).env?.VITE_PUBLIC_APP_URL;
+  const env = (import.meta as any).env || {};
+  const publicBase =
+    typeof env.VITE_PUBLIC_APP_URL === 'string' && env.VITE_PUBLIC_APP_URL.trim()
+      ? env.VITE_PUBLIC_APP_URL.trim().replace(/\/+$/, '')
+      : DEFAULT_PUBLIC_APP_URL;
 
   if (!isTauriEnvironment()) {
     endpoints.push('/api/feedback');
   } else {
-    if (typeof publicBase === 'string' && publicBase.trim()) {
-      endpoints.push(`${publicBase.trim().replace(/\/+$/, '')}/api/feedback`);
+    if (env.DEV) {
+      endpoints.push('http://localhost:1420/api/feedback');
     }
-    endpoints.push('http://localhost:1420/api/feedback');
+    endpoints.push(`${publicBase}/api/feedback`);
   }
 
   return endpoints;

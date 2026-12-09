@@ -43,22 +43,22 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_PUBLIC_APP_URL: https://lil-helper.vercel.app
         with:
           tagName: v__VERSION__
           releaseName: 'Lil Helper v__VERSION__'
           releaseBody: |
-            ## Lil Helper Pre-Release
-            
-            ### Included in this build:
-            - **Live Deadlock Console & Event Log Monitor**:
-              - Automatically scans drives for `console.log` (-condebug).
-              - Real-time display of game events, match IDs, hero picks, and lane assignments.
-              - Live filter, search, copy to clipboard, and one-click "Save to File" (`deadlock_debug_log.txt`).
-              - 100% VAC-Safe (reads standard Source 2 console logs, zero memory injection).
-            - **Draft Assistant & Match Log**:
-              - Complete 6v6 3-duo lane interactive board with bans, picks, lane matchup advice, and best actions suggestions.
-            - **Steam Profile Sync**:
-              - Connect Steam profile by vanity URL / Steam ID with ranked-only match import and duration tracking.
-              - Import / Export JSON backup.
+            ## Lil Helper v__VERSION__
+
+            ### Included in this release:
+            - **Match History & Ranked Progression**:
+              - Official rank standing, demotion protection shields, and interactive SVG ranked progression chart.
+              - Automatic Steam profile search & ranked match synchronization, plus offline `.dem` replay recovery.
+            - **Analytics & Lane Performance**:
+              - Global overview, enemy matchups & ally synergies (with representativeness thresholds), and per-lane performance vials.
+            - **Draft Assistant (Desktop)**:
+              - 6v6 3-lane draft board with Escape-menu screen OCR, threshold-gated hero & lane swap recommendations, and live Source 2 `console.log` detection (100% VAC-safe, read-only).
+            - **Settings & Feedback**:
+              - Centralized preferences, JSON match export/import backup, and built-in GitHub issue reporter.
           releaseDraft: false
           prerelease: false
