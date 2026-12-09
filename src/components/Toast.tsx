@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { API_AND_TELEMETRY_CONFIG } from '../config';
+import { loadUserSettings } from '../services/storage/userSettings';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -104,8 +104,7 @@ interface ToastCardProps {
 }
 
 const ToastCard: React.FC<ToastCardProps> = ({ toast, onDismiss }) => {
-  const duration =
-    toast.duration ?? API_AND_TELEMETRY_CONFIG.DEFAULT_TOAST_AUTO_DISMISS_DURATION_MS;
+  const duration = toast.duration ?? loadUserSettings().toastDurationMs;
   const { border, icon: iconColor, bar } = styles[toast.type];
 
   // Animate progress bar shrink
@@ -178,12 +177,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (
       type: ToastType,
       message: string,
-      duration: number = API_AND_TELEMETRY_CONFIG.DEFAULT_TOAST_AUTO_DISMISS_DURATION_MS
+      duration?: number
     ) => {
+    const resolvedDuration = duration ?? loadUserSettings().toastDurationMs;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, type, message, duration }]);
+    setToasts((prev) => [...prev, { id, type, message, duration: resolvedDuration }]);
     // Auto-dismiss
-    setTimeout(() => dismiss(id), duration);
+    setTimeout(() => dismiss(id), resolvedDuration);
   }, [dismiss]);
 
   const ctx: ToastContextValue = {

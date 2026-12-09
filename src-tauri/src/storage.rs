@@ -394,6 +394,7 @@ mod tests {
             lane_ally_id: None,
             lane_opponents: Some(Vec::new()),
             lane_outcome: None,
+            player_slot: None,
             ranked_badge: None,
             ranked_rank: None,
             ranked_subrank: None,

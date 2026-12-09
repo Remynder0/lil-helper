@@ -88,10 +88,6 @@ export function saveOcrCapture(
   return newCapture;
 }
 
-export function getOcrCaptures(): OcrCaptureEntry[] {
-  return [...memoryCaptures];
-}
-
 export function clearOcrCaptures(): void {
   memoryCaptures = [];
   try {

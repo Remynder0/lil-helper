@@ -17,11 +17,12 @@
  * ============================================================================
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useUIStore } from '../stores/useUIStore';
 
 describe('useUIStore – Navigation & Hash Routing', () => {
   beforeEach(() => {
+    (window as any).__TAURI_INTERNALS__ = {};
     useUIStore.setState({
       activeTab: 'history',
       previewHeroId: null,
@@ -30,6 +31,10 @@ describe('useUIStore – Navigation & Hash Routing', () => {
       isProfileModalOpen: false,
       isImportByIdModalOpen: false,
     });
+  });
+
+  afterEach(() => {
+    delete (window as any).__TAURI_INTERNALS__;
   });
 
   it('updates activeTab and syncs window hash on setActiveTab', () => {
@@ -42,6 +47,24 @@ describe('useUIStore – Navigation & Hash Routing', () => {
     useUIStore.getState().setActiveTab('assistant');
     expect(useUIStore.getState().activeTab).toBe('assistant');
     expect(window.location.hash).toBe('#/assistant');
+  });
+
+  it('switches to settings tab for any desktop user', () => {
+    useUIStore.getState().setActiveTab('settings');
+    expect(useUIStore.getState().activeTab).toBe('settings');
+    expect(window.location.hash).toBe('#/settings');
+  });
+
+  it('redirects desktop-only tabs (assistant, settings) to history in web mode', () => {
+    delete (window as any).__TAURI_INTERNALS__;
+
+    useUIStore.getState().setActiveTab('assistant');
+    expect(useUIStore.getState().activeTab).toBe('history');
+    expect(window.location.hash).toBe('#/history');
+
+    useUIStore.getState().setActiveTab('settings');
+    expect(useUIStore.getState().activeTab).toBe('history');
+    expect(window.location.hash).toBe('#/history');
   });
 
   it('navigates to streak, sets highlight match IDs and activates history tab', () => {

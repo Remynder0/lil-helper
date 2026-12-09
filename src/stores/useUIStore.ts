@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { isDeveloperAuthorizedSync } from '../services/devSecurity';
+import { isDeveloperAuthorizedSync, isTauriEnvironment } from '../services/devSecurity';
 
-export type AppTab = 'log_match' | 'history' | 'analytics' | 'assistant' | 'logs';
+export type AppTab = 'log_match' | 'history' | 'analytics' | 'assistant' | 'logs' | 'settings';
 
 const VALID_TABS: Record<string, AppTab> = {
   history: 'history',
@@ -9,16 +9,26 @@ const VALID_TABS: Record<string, AppTab> = {
   assistant: 'assistant',
   logs: 'logs',
   log_match: 'log_match',
+  settings: 'settings',
 };
+
+const DESKTOP_ONLY_TABS = new Set<AppTab>(['assistant', 'settings']);
+
+function isTabAllowed(tab: AppTab): boolean {
+  if ((tab === 'logs' || tab === 'log_match') && !isDeveloperAuthorizedSync()) {
+    return false;
+  }
+  if (DESKTOP_ONLY_TABS.has(tab) && !isTauriEnvironment()) {
+    return false;
+  }
+  return true;
+}
 
 function getTabFromHash(): AppTab {
   if (typeof window === 'undefined') return 'history';
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
   const matched = VALID_TABS[hash] || 'history';
-  if ((matched === 'logs' || matched === 'log_match') && !isDeveloperAuthorizedSync()) {
-    return 'history';
-  }
-  return matched;
+  return isTabAllowed(matched) ? matched : 'history';
 }
 
 function updateHash(tab: AppTab): void {
@@ -67,9 +77,7 @@ export const useUIStore = create<UIState>((set) => {
   return {
     activeTab: initialTab,
     setActiveTab: (tab) => {
-      const targetTab = ((tab === 'logs' || tab === 'log_match') && !isDeveloperAuthorizedSync())
-        ? 'history'
-        : tab;
+      const targetTab = isTabAllowed(tab) ? tab : 'history';
       updateHash(targetTab);
       set({ activeTab: targetTab });
     },

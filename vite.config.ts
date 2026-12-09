@@ -352,6 +352,158 @@ function steamAuthDevPlugin() {
           res.end();
         }
       });
+
+      server.middlewares.use('/api/feedback', async (req: any, res: any) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Content-Type', 'application/json');
+
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ success: false, error: 'Method not allowed' }));
+          return;
+        }
+
+        let rawBody = '';
+        req.on('data', (chunk: Buffer) => {
+          rawBody += chunk.toString();
+        });
+        req.on('end', async () => {
+          try {
+            const body = rawBody ? JSON.parse(rawBody) : {};
+            if (typeof body.website === 'string' && body.website.trim()) {
+              res.statusCode = 200;
+              res.end(JSON.stringify({ success: true, issueNumber: 0, issueUrl: '' }));
+              return;
+            }
+
+            let token = process.env.GITHUB_FEEDBACK_TOKEN || '';
+            let repo = process.env.GITHUB_FEEDBACK_REPO || 'Remynder0/lil-helper';
+            try {
+              const fs = require('fs');
+              const path = require('path');
+              const envPath = path.resolve(process.cwd(), '.env');
+              if (fs.existsSync(envPath)) {
+                const rawEnv = fs.readFileSync(envPath, 'utf8');
+                for (const line of rawEnv.split(/\r?\n/)) {
+                  const tMatch = line.match(/^GITHUB_FEEDBACK_TOKEN\s*=\s*(.*)$/);
+                  if (tMatch && !token) token = tMatch[1].trim();
+                  const rMatch = line.match(/^GITHUB_FEEDBACK_REPO\s*=\s*(.*)$/);
+                  if (rMatch && rMatch[1].trim()) repo = rMatch[1].trim();
+                }
+              }
+            } catch {}
+
+            if (!token) {
+              res.statusCode = 503;
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  fallbackRequired: true,
+                  error: 'GitHub feedback token is not configured locally.',
+                })
+              );
+              return;
+            }
+
+            const title = typeof body.title === 'string' ? body.title.trim() : '';
+            const description = typeof body.description === 'string' ? body.description.trim() : '';
+            if (title.length < 3 || description.length < 10) {
+              res.statusCode = 400;
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  error: 'Title (min 3 chars) and description (min 10 chars) are required.',
+                })
+              );
+              return;
+            }
+
+            const categoryMap: Record<string, { label: string; prefix: string }> = {
+              bug: { label: 'bug', prefix: '[Bug]' },
+              remark: { label: 'feedback', prefix: '[Remark]' },
+              improvement: { label: 'enhancement', prefix: '[Enhancement]' },
+            };
+            const meta = categoryMap[body.category] || categoryMap.remark;
+            const ctx = body.context || {};
+            const bodyParts = [
+              description,
+              '',
+              '---',
+              '### Environment Context',
+              `- **Category:** ${body.category || 'remark'}`,
+              `- **Platform:** ${ctx.platform || 'Unknown'}`,
+              `- **Active Tab:** \`${ctx.activeTab || 'Unknown'}\``,
+              `- **App Version:** \`v${ctx.appVersion || '0.1.0'}\``,
+              ctx.viewport ? `- **Viewport:** \`${ctx.viewport}\`` : null,
+            ].filter(Boolean) as string[];
+            if (body.logs && typeof body.logs === 'object') {
+              try {
+                const serializedLogs = JSON.stringify(body.logs, null, 2).slice(0, 55000);
+                bodyParts.push(
+                  '',
+                  '<details>',
+                  '<summary>Diagnostic Logs (API Requests, OCR Scans, Match Queue, Settings & Draft State)</summary>',
+                  '',
+                  '```json',
+                  serializedLogs,
+                  '```',
+                  '</details>'
+                );
+              } catch {}
+            }
+            const issueBody = bodyParts.join('\n');
+
+            const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Type': 'application/json',
+                'User-Agent': 'lil-helper-feedback-bot',
+              },
+              body: JSON.stringify({
+                title: `${meta.prefix} ${title}`,
+                body: issueBody,
+                labels: [meta.label],
+              }),
+            });
+
+            if (!ghRes.ok) {
+              const errText = await ghRes.text();
+              res.statusCode = ghRes.status;
+              res.end(JSON.stringify({ success: false, fallbackRequired: true, error: errText }));
+              return;
+            }
+
+            const created = await ghRes.json();
+            res.statusCode = 201;
+            res.end(
+              JSON.stringify({
+                success: true,
+                issueNumber: created.number,
+                issueUrl: created.html_url,
+              })
+            );
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                success: false,
+                fallbackRequired: true,
+                error: err?.message || 'Feedback middleware error',
+              })
+            );
+          }
+        });
+      });
     },
   };
 }

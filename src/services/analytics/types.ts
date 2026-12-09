@@ -93,46 +93,6 @@ export interface AllySynergyStat {
 }
 
 /* ==========================================================================
-   DRAFT RECOMMENDATION TYPES
-   ========================================================================== */
-
-export interface HeroDraftRecommendation {
-  heroId: number;
-  hero: Hero | undefined;
-  /** Composite score: higher means better pick recommendation */
-  overallScore: number;
-  /** Historical baseline win rate when piloting this hero (0-100) */
-  baselineWinRate: number;
-  totalGamesPiloted: number;
-  isRepresentative?: boolean;
-  threshold?: number;
-  /** Average win rate against the current selected enemy draft */
-  enemyMatchupScore: number | null;
-  /** Explanations of matchups against picked enemies */
-  enemyDetails: {
-    enemyHeroId: number;
-    enemyHeroName: string;
-    winRate: number;
-    matches: number;
-    advantage: number; // positive = counters enemy, negative = countered by enemy
-    isRepresentative?: boolean;
-  }[];
-  /** Average win rate alongside the current selected ally draft */
-  allySynergyScore: number | null;
-  /** Explanations of synergies with picked allies */
-  allyDetails: {
-    allyHeroId: number;
-    allyHeroName: string;
-    winRate: number;
-    matches: number;
-    synergy: number; // positive = strong combo with ally, negative = poor combo
-    isRepresentative?: boolean;
-  }[];
-  /** Main reason summary (e.g. "Counters Bebop & Haze (+15% WR), strong with Dynamo") */
-  primaryReason: string;
-}
-
-/* ==========================================================================
    LANE ANALYTICS TYPES
    ========================================================================== */
 
@@ -198,6 +158,8 @@ export interface LaneAnalyticsSummary {
    DRAFT ADVISOR TYPES
    ========================================================================== */
 
+export type LaneDifficulty = 'favorable' | 'neutral' | 'hard' | 'unknown';
+
 export interface DraftAction {
   id: string;
   type: 'stay_current' | 'switch_hero_only' | 'swap_lane_only' | 'swap_lane_and_switch_hero';
@@ -212,6 +174,10 @@ export interface DraftAction {
   isSwapRequested: boolean; // true if this requires a teammate to accept a lane swap
   isRepresentative?: boolean;
   threshold?: number;
+  /** Separate early-game lane difficulty indicator derived from laneOutcome (excluded from WR calculation) */
+  laneDifficulty?: LaneDifficulty;
+  /** Human-readable explanation when a lane swap improves matchup and/or lane conditions */
+  swapReason?: string;
   title: string;
   description: string;
 }

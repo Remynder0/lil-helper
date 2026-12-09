@@ -5,11 +5,22 @@ import {
   computeLaneOutcome,
   calculateLaneOutcome,
 } from './laneOutcome';
+import { isSeason2Match } from '../ranked/seasonConfig';
 
 export * from './apiClient';
 export * from './steamSearch';
 export * from './laneOutcome';
 export * from './rankStanding';
+export * from '../ranked/seasonConfig';
+
+export const PLAYER_MATCH_OUTCOME = {
+  INVALID: 0,
+  WIN: 1,
+  LOSS: 2,
+  PENALIZED: 3,
+  PENALIZED_PARTY: 4,
+  NOT_SCORED: 5,
+} as const;
 
 export interface RawPlayerMatchHistoryEntry {
   account_id: number;
@@ -28,7 +39,8 @@ export interface RawPlayerMatchHistoryEntry {
   denies: number;
   match_duration_s: number;
   match_result: number;
-  player_match_outcome: number; // 1 = win, 2 = loss
+  /** Official Deadlock EPlayerMatchOutcome enum (0..5) */
+  player_match_outcome: number;
   ranked_display_badge?: number | null;
   ranked_delta?: number | null;
 }
@@ -108,8 +120,8 @@ export async function fetchPlayerRankedMatches(
   const rawMatches: RawPlayerMatchHistoryEntry[] = await res.json();
   if (!Array.isArray(rawMatches)) return [];
 
-  // Strictly filter for Ranked mode only (match_mode === 4)
-  return rawMatches.filter((m) => m.match_mode === 4);
+  // Strictly filter for Ranked mode only (match_mode === 4) and Season 1 only (Season 2 is blocked)
+  return rawMatches.filter((m) => m.match_mode === 4 && !isSeason2Match(m));
 }
 
 
@@ -133,6 +145,7 @@ export type FetchSingleMatchResult =
         | 'not_found'
         | 'not_ranked'
         | 'not_in_match'
+        | 'season_2_blocked'
         | 'server_error'
         | 'network_error';
       status?: number;
@@ -250,43 +263,62 @@ export function convertToAppMatch(
   // Determine Side: team 0 = The Hidden King, team 1 = The Archmother
   const side: Side = historyEntry.player_team === 0 ? 'hidden_king' : 'archmother';
 
-  // Determine Result:
-  // Rules for player_match_outcome:
-  // - 1: standard victory -> 'win'
-  // - 2: standard defeat -> 'loss'
-  // - 5 (Safe to Leave / Abandon):
-  //     * ally leaver + game won -> 'win'
-  //     * ally leaver + game lost -> 'cancel'
-  //     * enemy leaver + game won -> 'win'
-  //     * enemy leaver + game lost -> 'loss'
-  let result: MatchResult = 'cancel';
+  const myHeroId = historyEntry.hero_id;
   const myTeam = historyEntry.player_team;
+  const players = metadata?.match_info?.players || [];
+  const myPlayerMeta = players.find(
+    (p) => p.account_id === historyEntry.account_id || p.hero_id === myHeroId
+  );
+
+  // Determine Result using official Deadlock EPlayerMatchOutcome enum (0..5):
+  // - 3 (Penalized) / 4 (PenalizedParty) or player abandon_match_time_s > 0 -> always 'loss'
+  // - 1 (Win) -> 'win'
+  // - 2 (Loss) -> 'loss'
+  // - 5 (NotScored / Safe to Leave):
+  //     * team won -> 'win'
+  //     * other ally leaver + team lost -> 'cancel'
+  //     * enemy leaver only + team lost -> 'loss'
+  let result: MatchResult = 'cancel';
   const isTeamWinner = metadata?.match_info?.winning_team !== undefined
     ? metadata.match_info.winning_team === myTeam
     : historyEntry.match_result === 1;
+  const playerAbandonedSelf = (myPlayerMeta?.abandon_match_time_s || 0) > 0;
+  const outcome = historyEntry.player_match_outcome;
 
-  if (historyEntry.player_match_outcome === 1) {
-    result = 'win';
-  } else if (historyEntry.player_match_outcome === 2) {
+  if (
+    playerAbandonedSelf ||
+    outcome === PLAYER_MATCH_OUTCOME.PENALIZED ||
+    outcome === PLAYER_MATCH_OUTCOME.PENALIZED_PARTY
+  ) {
     result = 'loss';
-  } else if (historyEntry.player_match_outcome === 5) {
-    const players = metadata?.match_info?.players || [];
-    const hasAllyLeaver = players.some(
-      (p) => p.team === myTeam && (p.abandon_match_time_s || 0) > 0
+  } else if (outcome === PLAYER_MATCH_OUTCOME.WIN) {
+    result = 'win';
+  } else if (outcome === PLAYER_MATCH_OUTCOME.LOSS) {
+    result = 'loss';
+  } else if (outcome === PLAYER_MATCH_OUTCOME.NOT_SCORED) {
+    const hasOtherAllyLeaver = players.some(
+      (p) =>
+        p.team === myTeam &&
+        p !== myPlayerMeta &&
+        p.account_id !== historyEntry.account_id &&
+        (p.abandon_match_time_s || 0) > 0
     );
 
     if (isTeamWinner) {
       result = 'win';
-    } else if (hasAllyLeaver) {
+    } else if (hasOtherAllyLeaver) {
       result = 'cancel';
     } else {
       result = 'loss';
     }
   } else if (metadata?.match_info?.winning_team !== undefined) {
     result = isTeamWinner ? 'win' : 'loss';
+  } else if (historyEntry.match_result === 1) {
+    result = 'win';
+  } else if (historyEntry.match_result === 2) {
+    result = 'loss';
   }
 
-  const myHeroId = historyEntry.hero_id;
   const durationSeconds = metadata?.match_info?.duration_s || historyEntry.match_duration_s;
   const isoDate = new Date(historyEntry.start_time * 1000).toISOString();
 
@@ -307,12 +339,6 @@ export function convertToAppMatch(
   let rankedConsumedDemotionProtection: boolean | null = null;
 
   if (metadata?.match_info?.players) {
-    const players = metadata.match_info.players;
-    const myTeam = historyEntry.player_team;
-    const myPlayerMeta = players.find(
-      (p) => p.account_id === historyEntry.account_id || p.hero_id === myHeroId
-    );
-
     if (myPlayerMeta?.player_slot !== undefined) {
       playerSlot = myPlayerMeta.player_slot;
     }
@@ -568,7 +594,7 @@ export async function backfillRankedDataForMatches(
   onProgress?: (processed: number, total: number) => void
 ): Promise<{ updatedMatches: Match[]; updatedCount: number }> {
   const matchesToUpdate = matches.filter(
-    (m) => m.matchId && (m.rankedDelta === undefined || m.rankedDelta === null)
+    (m) => m.matchId && !isSeason2Match(m) && (m.rankedDelta === undefined || m.rankedDelta === null)
   );
 
   if (matchesToUpdate.length === 0) {
@@ -724,6 +750,14 @@ export async function fetchSingleMatchResultById(
     };
   }
 
+  if (isSeason2Match({ match_id: matchId, match_info: matchInfo, start_time: matchInfo.start_time })) {
+    return {
+      success: false,
+      error: 'season_2_blocked',
+      message: `Match #${matchId} belongs to Ranked Season 2. Season 2 match recording is temporarily suspended until Season 2 rules are finalized.`,
+    };
+  }
+
   const myPlayerMeta = matchInfo.players.find((p) => p.account_id === targetAccountId);
   if (!myPlayerMeta) {
     return {
@@ -743,15 +777,4 @@ export async function fetchSingleMatchResultById(
   }
 
   return { success: true, match };
-}
-
-/**
- * Convenience wrapper returning Match or null.
- */
-export async function fetchSingleMatchById(
-  matchId: number,
-  targetAccountId: number
-): Promise<Match | null> {
-  const res = await fetchSingleMatchResultById(matchId, targetAccountId);
-  return res.success ? res.match : null;
 }

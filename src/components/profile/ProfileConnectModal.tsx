@@ -32,6 +32,9 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
   const [isCloudSyncingManual, setIsCloudSyncingManual] = useState(false);
   const [cloudSyncMessage, setCloudSyncMessage] = useState<string | null>(null);
   const isDev = useDevAuthorization();
+  const isDesktop = isTauriEnvironment();
+  // Desktop Steam OpenID polling relies on local dev server; disable in packaged production builds until deep-link auth is added
+  const canUseSteamOAuth = isDesktop && Boolean((import.meta as any).env?.DEV);
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -172,10 +175,18 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-gray-100">
-                {currentProfile ? 'Connected Steam Profile' : 'Connect Steam Profile'}
+                {isDesktop
+                  ? currentProfile
+                    ? 'Connected Steam Profile'
+                    : 'Connect Steam Profile'
+                  : currentProfile
+                  ? 'Viewing Steam Profile'
+                  : 'Search Steam Profile'}
               </h2>
               <p className="text-[11px] text-deadlock-muted">
-                Auto-import your official Ranked match history
+                {isDesktop
+                  ? 'Auto-import your official Ranked match history'
+                  : 'Look up any player to inspect their official Ranked match history'}
               </p>
             </div>
           </div>
@@ -211,7 +222,7 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
                       {currentProfile.personaName}
                     </span>
                     <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-deadlock-win/20 text-deadlock-win border border-deadlock-win/40">
-                      Connected
+                      {isDesktop ? 'Connected' : 'Viewing'}
                     </span>
                   </div>
                   <div className="text-[11px] text-deadlock-muted font-mono mt-0.5">
@@ -310,56 +321,60 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
             </div>
           )}
 
-          {/* Steam Login Button: Logo + "connect ?" */}
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={handleSteamLogin}
-              disabled={isWaitingForSteam}
-              className={`w-full py-2.5 px-4 rounded-xl flex items-center justify-center gap-2.5 transition-all duration-200 border ${
-                isWaitingForSteam
-                  ? 'bg-[#1b2838] opacity-80 cursor-wait border-[#66c0f4]/50 shadow-[0_0_15px_rgba(102,192,244,0.3)]'
-                  : 'bg-[#171a21] hover:bg-[#1b2838] border-gray-700/80 hover:border-[#66c0f4]/60 hover:shadow-[0_0_15px_rgba(102,192,244,0.3)] cursor-pointer'
-              }`}
-            >
-              <img src={steamLogo} alt="Steam" className="w-5 h-5 shrink-0 drop-shadow-md" />
-              <span className="text-xs font-bold text-gray-200 hover:text-white transition-colors tracking-wide">
-                {isWaitingForSteam ? 'connecting...' : 'connect ?'}
-              </span>
-              {isWaitingForSteam && <Loader2 className="w-3.5 h-3.5 text-[#66c0f4] animate-spin shrink-0" />}
-            </button>
-
-            {/* Waiting for Steam Banner with Cancel Button */}
-            {isWaitingForSteam && (
-              <div className="p-3 rounded-xl bg-[#172433] border border-[#66c0f4]/50 flex items-center justify-between gap-3 animate-fadeIn shadow-lg">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Loader2 className="w-4 h-4 text-[#66c0f4] animate-spin shrink-0" />
-                  <div className="text-xs text-gray-200 min-w-0">
-                    <p className="font-semibold text-[#66c0f4]">Browser tab opened for Steam login</p>
-                    <p className="text-[11px] text-gray-400 truncate">
-                      Complete sign-in on Steam to connect automatically.
-                    </p>
-                  </div>
-                </div>
+          {/* Steam Login Button & Divider (Desktop dev only; production & Web use direct Steam search/lookup) */}
+          {canUseSteamOAuth && (
+            <>
+              <div className="flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={clearSteamPolling}
-                  className="px-2.5 py-1 text-xs text-gray-300 hover:text-white bg-black/40 hover:bg-black/60 border border-gray-600 rounded-lg shrink-0 transition-colors cursor-pointer"
+                  onClick={handleSteamLogin}
+                  disabled={isWaitingForSteam}
+                  className={`w-full py-2.5 px-4 rounded-xl flex items-center justify-center gap-2.5 transition-all duration-200 border ${
+                    isWaitingForSteam
+                      ? 'bg-[#1b2838] opacity-80 cursor-wait border-[#66c0f4]/50 shadow-[0_0_15px_rgba(102,192,244,0.3)]'
+                      : 'bg-[#171a21] hover:bg-[#1b2838] border-gray-700/80 hover:border-[#66c0f4]/60 hover:shadow-[0_0_15px_rgba(102,192,244,0.3)] cursor-pointer'
+                  }`}
                 >
-                  Cancel
+                  <img src={steamLogo} alt="Steam" className="w-5 h-5 shrink-0 drop-shadow-md" />
+                  <span className="text-xs font-bold text-gray-200 hover:text-white transition-colors tracking-wide">
+                    {isWaitingForSteam ? 'connecting...' : 'connect ?'}
+                  </span>
+                  {isWaitingForSteam && <Loader2 className="w-3.5 h-3.5 text-[#66c0f4] animate-spin shrink-0" />}
                 </button>
-              </div>
-            )}
-          </div>
 
-          {/* Divider */}
-          <div className="flex items-center gap-3 my-0.5">
-            <div className="flex-1 h-px bg-deadlock-border/60" />
-            <span className="text-[10px] uppercase font-bold tracking-wider text-deadlock-muted">
-              or search by nickname or steam id
-            </span>
-            <div className="flex-1 h-px bg-deadlock-border/60" />
-          </div>
+                {/* Waiting for Steam Banner with Cancel Button */}
+                {isWaitingForSteam && (
+                  <div className="p-3 rounded-xl bg-[#172433] border border-[#66c0f4]/50 flex items-center justify-between gap-3 animate-fadeIn shadow-lg">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Loader2 className="w-4 h-4 text-[#66c0f4] animate-spin shrink-0" />
+                      <div className="text-xs text-gray-200 min-w-0">
+                        <p className="font-semibold text-[#66c0f4]">Browser tab opened for Steam login</p>
+                        <p className="text-[11px] text-gray-400 truncate">
+                          Complete sign-in on Steam to connect automatically.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={clearSteamPolling}
+                      className="px-2.5 py-1 text-xs text-gray-300 hover:text-white bg-black/40 hover:bg-black/60 border border-gray-600 rounded-lg shrink-0 transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Divider */}
+              <div className="flex items-center gap-3 my-0.5">
+                <div className="flex-1 h-px bg-deadlock-border/60" />
+                <span className="text-[10px] uppercase font-bold tracking-wider text-deadlock-muted">
+                  or search by nickname or steam id
+                </span>
+                <div className="flex-1 h-px bg-deadlock-border/60" />
+              </div>
+            </>
+          )}
 
           {/* Classic Search Form */}
           <form onSubmit={handleSearch} className="flex flex-col gap-2">
@@ -459,10 +474,10 @@ export const ProfileConnectModal: React.FC<ProfileConnectModalProps> = ({
                           {isSelected ? (
                             <>
                               <Check className="w-3.5 h-3.5" />
-                              <span>Connected</span>
+                              <span>{isDesktop ? 'Connected' : 'Viewing'}</span>
                             </>
                           ) : (
-                            <span>Connect</span>
+                            <span>{isDesktop ? 'Connect' : 'View'}</span>
                           )}
                         </button>
                       </div>

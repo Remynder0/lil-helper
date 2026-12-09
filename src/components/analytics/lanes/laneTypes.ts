@@ -1,31 +1,13 @@
-import { LaneDistributionStat } from '../../../services/analytics';
+import {
+  LaneDistributionStat,
+  calculateLaneScore,
+  calculateLaneDominance,
+} from '../../../services/analytics';
+
+export { calculateLaneScore, calculateLaneDominance };
 
 export type TableSortField = 'hero' | 'lanes' | 'laneWins' | 'laneScore' | 'gameWinRate';
 export type MatchupTab = 'opponents' | 'allies';
-
-/**
- * Raw cumulative lane score: Win: +2, Even: +1, Loss: -2
- */
-export function calculateLaneScore(laneWins: number, laneEvens: number, laneLosses: number): number {
-  return (laneWins * 2) + (laneEvens * 1) - (laneLosses * 2);
-}
-
-/**
- * Normalized Lane Dominance Rating (0% to 100%):
- * Eliminates match count volume bias by projecting average score [-2, +2] onto [0, 100%].
- * - 100%: All lanes won
- * - 75%: All lanes even (or 50% Win, 50% Even)
- * - 50%: Pure neutral balance (e.g. 50% Win, 50% Loss)
- * - 0%: All lanes lost
- */
-export function calculateLaneDominance(laneWins: number, laneEvens: number, laneLosses: number): number {
-  const total = laneWins + laneEvens + laneLosses;
-  if (total === 0) return 50;
-  const rawScore = (laneWins * 2) + (laneEvens * 1) - (laneLosses * 2);
-  const avgScore = rawScore / total; // Range: [-2.0, +2.0]
-  const dominance = ((avgScore + 2) / 4) * 100;
-  return Math.round(dominance);
-}
 
 /**
  * Average Lane Score per match (-2.00 to +2.00)

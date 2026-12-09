@@ -9,7 +9,7 @@
 [![Supabase](https://img.shields.io/badge/Supabase-Cloud_Sync-3ECF8E?logo=supabase)](https://supabase.com/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-An ultra-lightweight desktop and web companion application for Valve's **Deadlock**. It records 6v6 match drafts, lane outcomes, and ranked MMR progression—via automatic Deadlock API sync, live Source 2 console log detection, offline `.dem` replay parsing, or manual entry—to analyze personal matchup counters, ally synergies, lane performance, and ranked climb trajectory. A built-in **Draft Assistant** provides real-time lane swap and pick recommendations during matches using historical data, live game log parsing, and Escape menu OCR scanning.
+An ultra-lightweight desktop and web companion application for Valve's **Deadlock**. It records Season 1 6v6 ranked match drafts, lane outcomes, and MMR progression—via unified on-demand refresh (`Local > SupaCloud > Deadlock API` priority), live Source 2 console log detection, offline `.dem` replay parsing, or manual entry (dev mode)—to analyze personal matchup counters, ally synergies, lane performance, and ranked climb trajectory. Season 2 matches are automatically excluded until Season 2 ranked rules are finalized. A built-in **Draft Assistant** provides real-time lane swap and pick recommendations during matches using historical data, live game log parsing, and Escape menu OCR scanning.
 
 ---
 
@@ -18,12 +18,12 @@ An ultra-lightweight desktop and web companion application for Valve's **Deadloc
 In Deadlock ranked matches, individual execution is critical, but team drafts and duo lane matchups heavily dictate game dynamics. Facing unfavorable compositions without noticing drafting patterns often leads to feeling helpless during matches.
 
 **Lil Helper** provides:
-- **Zero-Friction Match Tracking**: Sync your ranked matches automatically from the Deadlock API, recover unindexed matches offline from `.dem` replay files, or log a 6v6 draft manually in under 20 seconds.
+- **Unified Match Tracking & Season Protection**: Merge and sync Season 1 ranked matches on demand via the unified header refresh (`Local > SupaCloud > API` priority), recover unindexed matches offline from `.dem` replay files, or log a 6v6 draft manually (developer mode). Season 2 matches (`Match ID >= 131890899`, `delta == 350`, or `>= 2026-11-05T21:07:18Z`) are blocked from recording for now.
 - **Ranked Progression & Shield Simulation**: Visualize your ranked climb across all 11 Deadlock tiers (Initiate to Eternus) on an interactive SVG chart featuring subrank bands, demotion protection shield tracking, and automatic dashed gap detection for missing matches.
 - **Unified Matchups & Synergies**: Uncover which enemy heroes consistently lower your win rate (**Nemeses**) and which allied heroes maximize your winning chances (**Best Synergies**), governed by the adaptive **5/10 Representativeness Rule**.
-- **Lane Performance**: Track duo lane outcomes (Yellow, Blue, Green) computed from 12-minute soul differentials and Tier 1 Guardian destruction timings, lane-to-game win conversion rates, and direct lane opponent records.
+- **Lane Performance**: Track duo lane outcomes (Yellow, Blue, Green) computed from 12-minute soul differentials and Tier 1 Guardian destruction timings, lane-to-game win conversion rates, normalized lane dominance (`0–100%`), district alchemical vials (ECharts liquidfill / Classic SVG), and direct lane opponent records.
 - **Draft Assistant**: Get real-time lane swap and hero switch recommendations during the 45s pre-game swap window, powered by a combinatorial optimization engine and visualized as an interactive SVG decision tree.
-- **Live Game Integration & Diagnostic Telemetry**: Automatic hero, lane, and match ID detection via Source 2 `console.log` parsing, Escape menu OCR via Tesseract.js, and a dedicated **Diagnostic & Logs Dashboard**.
+- **Live Game Integration & Diagnostic Telemetry**: Automatic hero, lane, and match ID detection via Source 2 `console.log` parsing, Escape menu OCR via Tesseract.js, and a dedicated **Diagnostic & Logs Dashboard** (gated behind developer workstation verification).
 - **Hybrid Desktop + Web Cloud Sync**: Engineered with **Tauri v2** to use under **35 MB of RAM** on desktop (zero FPS drop in-game), while supporting **Steam OpenID 2.0** login and bidirectional **Supabase Cloud Sync** across devices.
 
 ---
@@ -34,14 +34,14 @@ In Deadlock ranked matches, individual execution is critical, but team drafts an
 | :--- | :--- | :--- |
 | **Desktop Runtime** | [Tauri v2](https://tauri.app/) | Native Windows WebView2 integration, sub-35 MB memory footprint, secure IPC. |
 | **Backend / Core** | [Rust (2021)](https://www.rust-lang.org/) | Win32 screen capture, image preprocessing, tail log parsing, `.dem` replay parsing, and atomic file I/O. |
-| **Replay Parser** | [`boon-deadlock` 0.8](https://crates.io/crates/boon-deadlock) | Native Rust Source 2 protobuf `.dem` replay parser for offline match recovery. |
+| **Replay Parser** | [`boon-deadlock` 0.15](https://crates.io/crates/boon-deadlock) | Native Rust Source 2 protobuf `.dem` replay parser for offline match recovery. |
 | **Local Persistence** | Multi-account Atomic JSON | Per-account `deadlock_matches_{accountId}.json` with atomic `.tmp` writes, `.bak` backups, and `.corrupt` quarantine. |
-| **Cloud & Auth** | [Supabase](https://supabase.com/) + Steam OpenID 2.0 | Bidirectional cloud synchronization (`profiles` & `matches`) with an offline retry queue and Vercel serverless Steam auth. |
+| **Cloud & Auth** | [Supabase](https://supabase.com/) + Steam OpenID 2.0 | Bidirectional cloud synchronization (`match_histories` table) with an offline retry queue and Vercel serverless functions. |
 | **Frontend UI** | [React 19](https://react.dev/) + [TypeScript 6](https://www.typescriptlang.org/) | Strict type-safe component architecture with domain-grouped modules. |
 | **State Management** | [Zustand 5](https://zustand.docs.pmnd.rs/) | Lightweight reactive stores (`useMatchStore`, `useUIStore`) with memoized selectors. |
 | **Styling** | [Tailwind CSS 4](https://tailwindcss.com/) | Art Deco / Occult / Victorian Metal dark gaming aesthetic tailored for Deadlock. |
 | **OCR Engine** | [Tesseract.js 7](https://tesseract.projectnaptha.com/) | Client-side Optical Character Recognition with Levenshtein hero matching and bilingual section detection. |
-| **Testing & Build** | [Vitest 4](https://vitest.dev/) + [Vite 8](https://vitejs.dev/) | 16 automated unit/integration test suites (141 tests) and fast production bundling. |
+| **Testing & Build** | [Vitest 5](https://vitest.dev/) + [Vite 8](https://vitejs.dev/) | 31 automated unit/integration test suites (245 tests) and fast production bundling. |
 
 ---
 
@@ -51,7 +51,7 @@ In Deadlock ranked matches, individual execution is critical, but team drafts an
 - **Official Rank Standing Banner**: Displays your current Deadlock rank badge, subrank progress bar (`pts / 1,000`), active Demotion Protection Shields, and global server percentile.
 - **Laned 6v6 Match Cards**: Organizes every match into its authentic Yellow, Blue, and Green lane duos, highlighting your hero, lane partner, direct opponents, and lane outcome (`Won`, `Lost`, `Even`).
 - **Incomplete Match Queue & `.dem` Replay Recovery**: Matches detected live in `console.log` appear immediately in history and can be synchronized via the Deadlock API or recovered offline from local `.dem` replays (`ReplayRecoveryModal`) when API rate limits (HTTP 429) or coordinator delays occur.
-- **Multi-Account & Cloud Sync**: Scoped storage per Steam `accountId` with one-click JSON export/import and automatic Supabase Cloud Sync.
+- **Multi-Account & Cloud Sync**: Scoped storage per Steam `accountId` with one-click JSON export/import and Supabase Cloud Sync (developer mode, unified refresh merging `Local > SupaCloud > API`).
 
 ### 2. Analytics & Ranked Progression (`src/components/analytics/`, `src/components/ranked/`)
 - **Overview**: Global winrate, win/loss streaks (with one-click jump to highlight those matches in History), Patron faction winrates (**The Hidden King** vs **The Archmother**), and per-hero breakdown.
@@ -79,16 +79,19 @@ In Deadlock ranked matches, individual execution is critical, but team drafts an
 
 ```text
 lil-helper/
-├── api/                                # Vercel Serverless Functions (Web Steam OpenID 2.0 Auth)
-│   └── auth/steam/
-│       ├── login.ts                    # Redirects user to Steam OpenID 2.0 provider
-│       └── callback.ts                 # Verifies Steam signature & redirects with accountId
+├── api/                                # Vercel Serverless Functions (Steam Auth & Cloud Proxy)
+│   ├── auth/steam/
+│   │   ├── login.ts                    # Redirects user to Steam OpenID 2.0 provider
+│   │   └── callback.ts                 # Verifies Steam signature & redirects with accountId
+│   └── cloud/
+│       ├── fetch.ts                    # Fetches account match history from Supabase
+│       └── push.ts                     # Upserts account match history to Supabase
 ├── supabase/
-│   └── schema.sql                      # PostgreSQL schema & RLS policies for Cloud Sync
+│   └── schema.sql                      # PostgreSQL schema & RLS policies (`match_histories`)
 ├── src-tauri/                          # Rust backend (Tauri v2)
 │   ├── src/
 │   │   ├── main.rs                     # Application entrypoint
-│   │   ├── lib.rs                      # Module declarations & 13 IPC commands registration
+│   │   ├── lib.rs                      # Module declarations & 14 IPC commands registration
 │   │   ├── commands.rs                 # Thin #[tauri::command] handlers
 │   │   ├── models.rs                   # Domain entities (MatchRecord, Side, MatchResult, etc.)
 │   │   ├── storage.rs                  # Multi-account atomic JSON persistence & backup recovery
@@ -102,39 +105,45 @@ lil-helper/
 │   ├── assets/                         # Art Deco, Occult & Victorian Metal SVG ornaments
 │   ├── components/
 │   │   ├── ranked/                     # RankedProgressionView, RankedProgressionChart
-│   │   ├── analytics/                  # AnalyticsView, HeroMatchupsAndSynergiesView, LanePerformanceView
-│   │   ├── draft/                      # DraftAssistantView, DraftHeader, DraftLanesBoard, DraftDecisionTree, OcrInspectorModal
+│   │   ├── analytics/                  # AnalyticsView, HeroMatchupsAndSynergiesView, LanePerformanceView, lanes/, vials/
+│   │   ├── draft/                      # DraftAssistantView, DraftHeader, DraftLanesBoard, DraftDecisionTree, BanHeroPopover, OccultEyeButton, OcrInspectorModal
 │   │   ├── history/                    # HistoryList, HistoryRankStandingCards, HistoryMatchCard, MatchForm, ReplayRecoveryModal, ImportMatchByIdModal
 │   │   ├── profile/                    # ProfileConnectModal, ProfileDropdownMenu
+│   │   ├── settings/                   # SettingsView centralized user preferences
+│   │   ├── feedback/                   # FeedbackWidget floating GitHub Issue reporter
 │   │   ├── logs/                       # LogDashboardView, ApiTelemetryPanel, MatchQueuePanel, OcrHistoryPanel, ConsoleLogsPanel
-│   │   ├── AppHeader.tsx               # Top navigation header, stats cartouches & Cloud Sync pill
+│   │   ├── template/                   # HeroTable reusable sortable/partitioned hero table
+│   │   ├── AppHeader.tsx               # Centered section nav, stats pills & unified refresh button
 │   │   ├── DesktopDownloadBanner.tsx   # Web-mode desktop download prompt
 │   │   ├── ErrorBoundary.tsx           # Fault-isolating React Error Boundary
 │   │   ├── HeroAvatar.tsx              # Reusable hero portrait component
+│   │   ├── HeroFilter.tsx              # Unified played-hero & patron-side filter bar
 │   │   ├── HeroPicker.tsx              # Searchable hero selection grid
+│   │   ├── HideoutSplashQuote.tsx      # Occult splash quote overlay
 │   │   ├── PlayerStateBadge.tsx        # Live game state indicator badge
 │   │   └── Toast.tsx                   # Toast notification system
 │   ├── services/
+│   │   ├── devSecurity.ts              # Developer workstation & debug authorization check
 │   │   ├── api/                        # deadlockApi, apiClient, steamSearch, laneOutcome, rankStanding, apiLogger
 │   │   ├── storage/                    # storage, cloudSync, supabaseClient, userSettings, draftStorage
-│   │   ├── ranked/                     # rankedCalculator, rankedChart
+│   │   ├── ranked/                     # rankedCalculator, rankedChart, seasonConfig
 │   │   ├── ocr/                        # screenOcr, ocrDictionaries, ocrHistory
 │   │   ├── logs/                       # logWatcher, matchQueue
-│   │   └── analytics/                  # index, cache, types, global, matchups, lanes, draftAdvisor, draftRecommendations
+│   │   └── analytics/                  # index, cache, types, global, matchups, lanes, draftAdvisor
 │   ├── stores/
 │   │   ├── useMatchStore.ts            # Zustand match & account state store
 │   │   └── useUIStore.ts               # Zustand navigation, modals & highlight store
 │   ├── hooks/
 │   │   ├── useDeadlockGameState.ts     # Adaptive polling hook for live Source 2 game context
-│   │   ├── useProfileSync.ts           # Profile lifecycle, Steam OpenID & API sync hook
+│   │   ├── useProfileSync.ts           # Profile lifecycle, Steam OpenID & unified refresh hook
 │   │   ├── useDraftSession.ts          # Draft Assistant state & undo stack hook
 │   │   └── useDemParser.ts             # Offline .dem replay parser hook
 │   ├── data/
-│   │   └── heroes.ts                   # Static hero registry & Source 2 class name resolvers
+│   │   └── heroes.ts                   # Static hero registry (44 heroes) & Source 2 class name resolvers
 │   ├── types/
 │   │   ├── match.ts                    # Core domain models & draft validation
-│   │   └── demTypes.ts                 # .dem replay structures & converter
-│   ├── test/                           # 16 Vitest unit & integration test suites (141 tests)
+│   │   └── demTypes.ts                 # .dem replay structures
+│   ├── test/                           # 31 Vitest unit & integration test suites (245 tests)
 │   ├── App.tsx                         # Root layout & view orchestration
 │   ├── main.tsx                        # Frontend entrypoint
 │   └── index.css                       # Tailwind CSS 4 imports & custom theme tokens
@@ -171,7 +180,7 @@ npm run tauri dev
 # Type-check TypeScript
 npm run check
 
-# Run the automated Vitest test suite (141 tests across 16 suites)
+# Run the automated Vitest test suite (245 tests across 31 suites)
 npx vitest run
 
 # Build production frontend bundle

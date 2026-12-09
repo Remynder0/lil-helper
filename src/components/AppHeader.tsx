@@ -1,9 +1,10 @@
 import React from 'react';
-import { History, BarChart2, Brain, Gauge } from 'lucide-react';
+import { History, BarChart2, Brain, Gauge, Search } from 'lucide-react';
 import { ConnectedProfile } from '../types/match';
 import { PlayerStateBadge } from './PlayerStateBadge';
 import { ProfileDropdownMenu } from './profile/ProfileDropdownMenu';
 import { ParsedGameContext } from '../services/logs/logWatcher';
+import { isTauriEnvironment } from '../services/storage/storage';
 import { useUIStore, AppTab } from '../stores/useUIStore';
 import { useMatchStore, selectTotalMatches, selectWinRate } from '../stores/useMatchStore';
 import steamLogo from '../assets/steam-logo.svg';
@@ -18,8 +19,6 @@ interface AppHeaderProps {
   isSyncing: boolean;
   cooldownRemaining: number;
   onSync: () => void;
-  onExport: () => void;
-  onTriggerImportFile: () => void;
   onDisconnect: () => void;
 }
 
@@ -29,8 +28,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   isSyncing,
   cooldownRemaining,
   onSync,
-  onExport,
-  onTriggerImportFile,
   onDisconnect,
 }) => {
   const activeTab = useUIStore((s) => s.activeTab);
@@ -39,6 +36,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   const totalMatches = useMatchStore(selectTotalMatches);
   const winRate = useMatchStore(selectWinRate);
+  const isDesktop = isTauriEnvironment();
 
   return (
     <header className="steam-glass border-b-2 border-deadlock-brass/40 px-4 sm:px-6 py-3.5 fixed top-0 left-0 right-0 w-full z-40 shadow-[0_4px_20px_rgba(0,0,0,0.7)]">
@@ -113,31 +111,35 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <BarChart2 className="w-3.5 h-3.5" />
               <span>Analytics</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('assistant')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold transition-all ${
-                activeTab === 'assistant'
-                  ? 'bg-linear-to-b from-[#8b5da8] via-deadlock-arcane to-[#45285c] text-white border border-[#b388eb] shadow-md shadow-purple-900/50'
-                  : 'text-deadlock-muted hover:text-deadlock-steam hover:bg-deadlock-card/40'
-              }`}
-            >
-              <Brain className="w-3.5 h-3.5" />
-              <span>Draft Assistant</span>
-            </button>
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('assistant')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold transition-all ${
+                  activeTab === 'assistant'
+                    ? 'bg-linear-to-b from-[#8b5da8] via-deadlock-arcane to-[#45285c] text-white border border-[#b388eb] shadow-md shadow-purple-900/50'
+                    : 'text-deadlock-muted hover:text-deadlock-steam hover:bg-deadlock-card/40'
+                }`}
+              >
+                <Brain className="w-3.5 h-3.5" />
+                <span>Draft Assistant</span>
+              </button>
+            )}
           </div>
         </nav>
 
         {/* Live Player Status & Steam Profile Sync */}
         <div className="flex items-center gap-2 pl-2 relative z-30">
-          <PlayerStateBadge
-            state={gameContext.state}
-            stateLabel={gameContext.stateLabel}
-            playerName={gameContext.playerName}
-            heroName={gameContext.myHeroName}
-            heroId={gameContext.myHeroId}
-            mapName={gameContext.mapName}
-          />
+          {isDesktop && (
+            <PlayerStateBadge
+              state={gameContext.state}
+              stateLabel={gameContext.stateLabel}
+              playerName={gameContext.playerName}
+              heroName={gameContext.myHeroName}
+              heroId={gameContext.myHeroId}
+              mapName={gameContext.mapName}
+            />
+          )}
 
           {profile ? (
             <ProfileDropdownMenu
@@ -145,8 +147,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               isSyncing={isSyncing}
               cooldownRemaining={cooldownRemaining}
               onSync={onSync}
-              onExport={onExport}
-              onTriggerImportFile={onTriggerImportFile}
               onDisconnect={onDisconnect}
             />
           ) : (
@@ -155,8 +155,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               onClick={() => setProfileModalOpen(true)}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-deadlock-dark/80 border border-deadlock-accent/50 hover:border-deadlock-accent text-xs font-bold text-gray-200 hover:text-white transition-all shadow-sm steam-card cursor-pointer"
             >
-              <img src={steamLogo} alt="Steam" className="w-4 h-4 shrink-0 drop-shadow" />
-              <span>connect ?</span>
+              {isDesktop ? (
+                <>
+                  <img src={steamLogo} alt="Steam" className="w-4 h-4 shrink-0 drop-shadow" />
+                  <span>connect ?</span>
+                </>
+              ) : (
+                <>
+                  <Search className="w-3.5 h-3.5 text-deadlock-accent shrink-0" />
+                  <span>Search profile</span>
+                </>
+              )}
             </button>
           )}
         </div>

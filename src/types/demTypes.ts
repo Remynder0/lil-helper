@@ -42,30 +42,3 @@ export interface RankedTodoContext {
   calculated?: import('../services/ranked/rankedCalculator').CalculatedRankedProgression;
 }
 
-/**
- * Construit la note informative pour le match importé via .dem.
- */
-export function buildRankedTodoNote(ctx: RankedTodoContext): string {
-  if (ctx.calculated?.summaryNote) {
-    return ctx.calculated.summaryNote;
-  }
-
-  const resultLabel =
-    ctx.matchResult === 'win' ? 'Victory' :
-    ctx.matchResult === 'loss' ? 'Defeat' :
-    'Cancelled';
-
-  const deltaStr = ctx.previousMatchDelta !== null
-    ? `${ctx.previousMatchDelta > 0 ? '+' : ''}${ctx.previousMatchDelta} pts`
-    : 'unknown';
-
-  const shieldsStr = ctx.previousMatchShields !== null
-    ? `${ctx.previousMatchShields} shield${ctx.previousMatchShields > 1 ? 's' : ''}`
-    : 'unknown';
-
-  return [
-    `Inferred Ranked: ${resultLabel}`,
-    `Previous match: ${deltaStr} | Remaining shields: ${shieldsStr}`,
-  ].join('\n');
-}
-
