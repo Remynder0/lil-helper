@@ -108,7 +108,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let logsSection: string | null = null;
   if (body.logs && typeof body.logs === 'object') {
     try {
-      const serializedLogs = JSON.stringify(body.logs, null, 2).slice(0, 55000);
+      const sanitizedLogs: Record<string, unknown> = { ...(body.logs as Record<string, unknown>) };
+      if (Array.isArray(sanitizedLogs.ocrScans)) {
+        sanitizedLogs.ocrScans = sanitizedLogs.ocrScans.map((scan) => {
+          if (!scan || typeof scan !== 'object') return scan;
+          const {
+            rawText: _rawText,
+            capturedImage: _capturedImage,
+            capturedImagePreview: _capturedImagePreview,
+            statusLog,
+            ...safeScan
+          } = scan as Record<string, unknown>;
+          return {
+            ...safeScan,
+            ...(Array.isArray(statusLog)
+              ? {
+                  statusLog: statusLog.map((line) =>
+                    typeof line === 'string'
+                      ? line.replace(/(Found (?:Allies|Enemies) header at line \d+):\s*"[^"]*"\.?/g, '$1.')
+                      : line
+                  ),
+                }
+              : {}),
+          };
+        });
+      }
+      const serializedLogs = JSON.stringify(sanitizedLogs, null, 2).slice(0, 55000);
       logsSection = [
         '',
         '<details>',

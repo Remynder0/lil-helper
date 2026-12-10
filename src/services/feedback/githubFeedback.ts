@@ -37,7 +37,6 @@ export interface FeedbackDiagnosticLogs {
     matchedWordsCount: number;
     durationMs: number;
     statusLog: string[];
-    rawText: string;
   }[];
   matchQueue: {
     matchId: number;
@@ -107,9 +106,19 @@ export function collectFeedbackContext(activeTab: string): FeedbackContext {
 }
 
 /**
- * Collects full text-based diagnostic data (without base64 screenshots or local OS usernames):
+ * Redacts any quoted raw screen line that may appear in OCR statusLog entries
+ * (e.g. `Found Enemies header at line 5: "..."`) so unreviewed screen text is never exported.
+ */
+function sanitizeOcrStatusLog(statusLog: string[]): string[] {
+  return statusLog.map((line) =>
+    line.replace(/(Found (?:Allies|Enemies) header at line \d+):\s*"[^"]*"\.?/g, '$1.')
+  );
+}
+
+/**
+ * Collects safe diagnostic metadata (without raw OCR screen text, base64 screenshots, or local OS usernames):
  * - Last 10 API requests (full URL, status, timing, error)
- * - Last 10 OCR scans (full rawText, statusLog, detected heroes/side)
+ * - Last 10 OCR scans (safe metadata only: detected heroes/side, counts, timing, sanitized statusLog)
  * - Current match queue
  * - Non-sensitive user settings & active draft session state
  */
@@ -169,8 +178,7 @@ export function collectDiagnosticLogs(): FeedbackDiagnosticLogs {
       linesCount: entry.linesCount,
       matchedWordsCount: entry.matchedWordsCount,
       durationMs: entry.durationMs,
-      statusLog: entry.statusLog,
-      rawText: entry.rawText,
+      statusLog: sanitizeOcrStatusLog(entry.statusLog),
     })),
     matchQueue: rawMatchQueue.map((item) => ({
       matchId: item.matchId,

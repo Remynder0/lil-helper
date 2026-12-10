@@ -206,7 +206,7 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
       expect(screen.getByText(/Direct submission unavailable/i)).toBeDefined();
     });
 
-    it('attaches last API requests and OCR scans (without base64 images) when Include diagnostic logs is checked', async () => {
+    it('attaches last API requests and safe OCR scan metadata (without rawText or base64 images) when Include diagnostic logs is checked', async () => {
       logApiRequest({
         method: 'GET',
         url: 'https://api.deadlock-api.com/v1/players/123',
@@ -225,15 +225,18 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
         matchedWordsCount: 2,
         durationMs: 42,
         capturedImagePreview: 'data:image/png;base64,HUGE_BASE64',
-        rawText: 'Infernus vs Seven',
-        statusLog: ['OK'],
+        rawText: 'Private Discord DM with secret token',
+        statusLog: ['[12:00:00] Found Enemies header at line 3: "Enemy private message".', 'OK'],
       });
 
       const snapshot = collectDiagnosticLogs();
       expect(snapshot.apiRequests).toHaveLength(1);
       expect(snapshot.ocrScans).toHaveLength(1);
-      expect(snapshot.ocrScans[0].rawText).toBe('Infernus vs Seven');
+      expect((snapshot.ocrScans[0] as any).rawText).toBeUndefined();
       expect((snapshot.ocrScans[0] as any).capturedImagePreview).toBeUndefined();
+      expect(snapshot.ocrScans[0].statusLog[0]).toBe('[12:00:00] Found Enemies header at line 3.');
+      expect(snapshot.ocrScans[0].allies).toEqual(['Infernus']);
+      expect(snapshot.ocrScans[0].enemies).toEqual(['Seven']);
       expect(snapshot.userSettings).toBeDefined();
       expect(snapshot.draftSession).toBeDefined();
 
@@ -273,6 +276,8 @@ describe('GitHub Feedback Service & FeedbackWidget', () => {
       expect(postedBody.logs).toBeDefined();
       expect(postedBody.logs.apiRequests).toHaveLength(1);
       expect(postedBody.logs.ocrScans).toHaveLength(1);
+      expect(postedBody.logs.ocrScans[0].rawText).toBeUndefined();
+      expect(postedBody.logs.ocrScans[0].capturedImagePreview).toBeUndefined();
       expect(postedBody.logs.userSettings).toBeDefined();
       expect(postedBody.logs.draftSession).toBeDefined();
     });
